@@ -553,7 +553,10 @@ Plan, decisions and lore notes: `PLAN.md`. Leif's asks: `docs/ROUND7.md` (status
 
 ## Licence
 
-Apache-2.0, see `LICENSE`. Dependencies: three (MIT), vite (MIT, build only), puppeteer-core (Apache-2.0, check only).
+Free and open for everyone, with no restrictions beyond keeping the notices. Dual-licensed under either of
+[Apache License 2.0](LICENSE-APACHE) or [MIT license](LICENSE-MIT), at your option (`MIT OR Apache-2.0`).
+Dependencies: three (MIT), vite (MIT, build only), puppeteer-core (Apache-2.0, check only).
+Contributions are dual-licensed the same way, see [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Cut or simplified (said plainly)
 
