@@ -10,6 +10,7 @@ import { inv, fmtAmt, ITEMS, RECIPES } from '../items.js';
 import { inv as inv2 } from '../items.js';
 import { save } from '../save.js';
 import { ui } from '../ui.js';
+import { TOUCH, sayKey } from '../touch.js';
 import { STORY } from '../story.js';
 import { world, TS, GRAV, M, surfaceH } from './world.js';
 import { biome, homeDist, CIRC, RAD } from './gen.js';
@@ -31,7 +32,7 @@ import { structsIn, slotStruct, resetStructs } from './structures.js';
 import { backdrop, initBackdrop, drawBackdrop } from './backdrop.js';
 import { heat } from './heat.js';
 import { matter, matterHeat } from './matter.js';
-import { K, SHIP, kitReset, kitUse, kitHint, stepKit, drawKit, drawKitBeam, drawWreck, reactorPos, dumpKit, loadKit, isLinked, firePulse } from './kit.js';
+import { K, SHIP, kitReset, kitUse, kitHint, stepKit, drawKit, drawKitBeam, drawWreck, reactorPos, dumpKit, loadKit, isLinked, firePulse, hasLaser } from './kit.js';
 import { mobility, REACTOR_W, LASER_W, SUIT_BUS_W, CABLE, SHIP_LINK } from './power.js';
 import { SUP, stepSupply, dumpSupply, loadSupply, holdRoom, shopOk, shopSpeed, armEta, bidProducers, whoName } from './supply.js';
 import { FILL, BERM, addFill, fillPut, drawFills, dumpFills, loadFills, backfillShaft, pickSpoilSite, spoilSiteX, baseSpan } from './spoil.js';
@@ -206,6 +207,36 @@ function stepBoot(dt) {
   if (BOOT.t >= 6.2) { BOOT.done = true; S.stage = Math.max(S.stage || 1, 2); if (S.crash) for (const q of K.hold.slots) if (q) S.known.add(q.id); P.bat.wh = Math.max(P.bat.wh, 300); P.o2 = Math.max(P.o2, MASK.suit * 0.8); P.prop = 2; grantPlanners(); events.emit('booted'); LOG.say('ai online: one system, and you are part of it', G.time); }
 }
 const up = t => BOOT.done || BOOT.t > t;
+// ---- touch (touch.js): the aim points out from the body, and the buttons are the ones this moment needs ----------
+// Everything an act 1 player must be able to do has a labelled button; what is used once an hour sits behind "more".
+const MORE1 = [
+  { id: 'scan', label: 'hold<br>scan', key: 'h' }, { id: 'kerf', label: 'kerf<br>mode', key: 'k' }, { id: 'lamp', label: 'lamp', key: 'l' },
+  { id: 'fists', label: 'fists', key: 'c' }, { id: 'drop', label: 'drop', key: 'z' }, { id: 'reactor', label: 'reactor', key: 'x' },
+  { id: 'legs', label: 'laser<br>legs', key: 'g' }, { id: 'clear', label: 'clear<br>ground', key: 't' }, { id: 'yes', label: 'accept', key: 'y' },
+  { id: 'guard', label: 'self<br>defence', key: 'n' }, { id: 'planet', label: 'planet', key: 'm' }, { id: 'run', label: 'run', key: 'Shift', sticky: true },
+  { id: 'pause', label: 'pause', key: 'p' }, { id: 'slow', label: 'time -', key: ',' }, { id: 'fast', label: 'time +', key: '.' },
+  { id: 'log', label: 'story', key: 'o' },
+];
+const anchorBody = () => { toScr(P.x, P.y + 1.36); return [scr[0], scr[1]]; };       // the aim stick points out from the shoulders
+function touchCtx() {
+  TOUCH.anchor = anchorBody;
+  const bp = S.mode === 'blueprint', combat = S.mode === 'combat', cur = combat ? null : cursorKind(), tool = toolSlot(), sl = S.inv.slots[P.slot];
+  const b = [{ id: 'inv', label: 'pack', key: 'e' }];
+  if (BOOT.done) b.push({ id: 'build', label: bp ? 'leave<br>plan' : 'plan', key: 'Tab' });
+  if (BOOT.done) b.push({ id: 'ai', label: 'ai', key: 'j' });
+  b.push({ id: 'grab', label: 'hold<br>grab', key: 'v' });
+  if (WRECK.inside) b.push({ id: 'fix', label: 'fix /<br>repair', key: 'r' });
+  else if (cur || tool || bp) b.push({ id: 'rot', label: 'turn', key: 'r' });
+  if (bp) b.push({ id: 'pick', label: 'pick', key: 'q' });
+  b.push({ id: 'more', label: 'more', panel: true });
+  TOUCH.ctx = {
+    act: 'surface', blocked: ui.open || !!P.act && P.act.kind === 'waking',
+    primary: combat ? (P.weapon ? 'fire' : 'punch') : tool ? 'drag' : cur ? 'place' : hasLaser() ? 'mine' : 'hand',
+    second: combat ? 'aim' : sl && ITEMS[sl.id].place && !S.plan ? 'lay' : 'take<br>back',
+    jump: 'jump', use: 'use', buttons: b, more: MORE1,
+  };
+  TOUCH.reachPx = Math.min(8 * S.ppm, Math.min(G.w, G.h) * 0.44);
+}
 export const surface = {
   init() {
     initLight(); initTerrain(R.scenes.surface); S.batch = new Batch(R.scenes.surface, 46000, 10); S.batch.u.uLight.value = light.lightTex; S.batch.u.uSun.value.set(0.5, 0.86); S.batch.u.uRim.value.set(0.55, 0.8, 0.9);
@@ -353,6 +384,7 @@ export const surface = {
     S.cam.x = lerp(S.cam.x, P.x + (input.mx - G.w / 2) / S.ppm * look, k); S.cam.y = lerp(S.cam.y, lerp(P.y + 1.6 + (G.h / 2 - input.my) / S.ppm * look, -RAD, zt), zt > 0 ? 1 : k);
     near = ui.open ? null : sites.near ? null : nearest();
     G.shake = Math.max(0, G.shake - dt * (0.6 + G.shake * 6));
+    if (TOUCH.on) touchCtx();
   },
   draw(time) {
     const b = S.batch, sh = G.shake * 0.5, cx = S.cam.x + (Math.random() - 0.5) * sh, cy = S.cam.y + (Math.random() - 0.5) * sh, ppm = S.ppm;
@@ -378,39 +410,55 @@ export const surface = {
   hud(c) {
     const w = G.w, h = G.h, combat = S.mode === 'combat', bp = S.mode === 'blueprint';
     ui.update(true);
-    const bx = 28, L = K.laser, RX = K.reactor, mob = P.mob || mobility(0), st = P.st || suitStats(); let by = h - 178;
-    const o2min = P.o2 / (MASK.perDay / DAY) / 60, steps = nextSteps(), hintL = wreckHint() || kitHint() || sites.hint || (near ? `f  ${near.kind === 'pad' && near.n >= ROCKET_PARTS ? 'board the rocket' : near.kind === 'bunk' ? 'sleep' : 'open ' + near.kind}` : '');
-    const drawNext = () => { let y = 40; txt(c, st.on && BOOT.done ? `next   stage ${S.stage}: ${STAGES[S.stage] || ''}` : 'next', 28, y, { a: 0.35 }); y += 16; for (const q of steps) { txt(c, '> ' + q.do, 28, y, { col: AMBER, a: 0.65 }); y += 14; txt(c, '  ' + q.why, 28, y, { a: 0.4 }); y += 17; } return y; };
+    // on a phone the instruments go to the top left, out of the thumbs' way, and only what a player acts on is kept
+    const T = TOUCH.on, bx = T ? 12 : 28;
+    // how many characters fit left of the button column at this size, and the three places text goes on a phone
+    const NC = T ? Math.max(20, Math.floor((Math.min(w - 76, w * 0.78) - bx) / 9.4)) : 999, CC = T ? Math.floor(w / 9.4) - 2 : 999;
+    const cut = (s, n = NC) => String(s).length > n ? String(s).slice(0, n - 2) + '..' : s;
+    const wrap = (s, n = NC) => { const out = []; let l = ''; for (const word of String(s).split(' ')) { if (l && (l + ' ' + word).length > n) { out.push(l); l = '  ' + word; } else l = l ? l + ' ' + word : word; } if (l) out.push(l); return out; };
+    const msgY = T ? (h > w ? 118 : 76) : 84;
+    const L = K.laser, RX = K.reactor, mob = P.mob || mobility(0), st = P.st || suitStats(); let by = T ? (h > w ? 140 : 62) : h - 178;
+    const o2min = P.o2 / (MASK.perDay / DAY) / 60, steps = nextSteps(), hintL = sayKey(wreckHint() || kitHint() || sites.hint || (near ? `f  ${near.kind === 'pad' && near.n >= ROCKET_PARTS ? 'board the rocket' : near.kind === 'bunk' ? 'sleep' : 'open ' + near.kind}` : ''));
+    const drawNext = (y0 = 40) => { let y = y0; txt(c, st.on && BOOT.done ? cut(`next   stage ${S.stage}: ${STAGES[S.stage] || ''}`) : 'next', bx, y, { a: 0.35 }); y += 16;
+      for (const q of (T ? steps.slice(0, h > w ? 1 : 2) : steps)) {
+        if (T) { for (const l of wrap('> ' + q.do)) { txt(c, l, bx, y, { col: AMBER, a: 0.65 }); y += 14; } for (const l of wrap('  ' + q.why).slice(0, 2)) { txt(c, l, bx, y, { a: 0.4 }); y += 14; } y += 4; }
+        else { txt(c, '> ' + q.do, bx, y, { col: AMBER, a: 0.65 }); y += 14; txt(c, '  ' + q.why, bx, y, { a: 0.4 }); y += 17; }
+      } return y; };
     // round 7: the arm's queue, where it is always seen: it is the one matter compiler, what is on it and when it is done
     const drawArm = y0 => { const q = S.printer.q, armW = P.armW || 5000, cond = EXO.arm === undefined ? 1 : EXO.arm; let y = y0 + 10, t = 0;
-      line(c, 28, y - 12, 300, y - 12, q.length ? 0.5 : 0.15, AMBER); txt(c, `arm   the only matter compiler${cond < 0.99 ? '   ' + (cond * 100).toFixed(0) + ' %' : ''}   ${q.length ? q.length + ' queued, done in ' + Math.ceil(armEta()) + ' s' : 'idle'}`, 28, y, { col: AMBER, a: q.length ? 0.85 : 0.4 }); y += 16;
-      for (const j of q.slice(0, 3)) { t += j.left * 5000 / armW; drawIcon(c, Object.keys(RECIPE[j.r].out)[0], 28, y - 12, 16); txt(c, `${j.r}   ${Math.ceil(t)} s${j.ai ? '' : '   by hand'}${S.printer.stall ? '   ' + S.printer.stall : ''}`, 50, y, { a: 0.65 }); y += 16; }
-      if (q.length > 3) { txt(c, `+ ${q.length - 3} more`, 50, y, { a: 0.4 }); y += 14; }
-      for (const o of (SUP.armNeed || []).filter(o2 => !q.some(j => j.r === o2.recipe)).slice(0, 2)) { txt(c, `waits for the arm: ${o.item} x${o.n}`, 28, y, { a: 0.5 }); y += 14; }
-      for (const t2 in SUP.shop) { const j = SUP.shop[t2]; if (!j) continue; txt(c, `${t2}: ${j.r}   ${Math.ceil(j.left / Math.max(0.05, shopSpeed(t2)))} s`, 28, y, { a: 0.5 }); y += 14; } };
-    if (G.warp !== 1 || NEEDS.asleep > 0) txt(c, NEEDS.asleep > 0 ? 'asleep: time runs' : G.warp === 0 ? 'paused (p)' : `time ${G.warp}x   , slower   . faster`, w / 2, 66, { align: 'center', col: AMBER, a: 0.7 });
+      line(c, bx, y - 12, bx + (T ? 180 : 272), y - 12, q.length ? 0.5 : 0.15, AMBER); txt(c, cut(T ? `arm   ${q.length ? q.length + ' queued, ' + Math.ceil(armEta()) + ' s' : 'idle'}` : `arm   the only matter compiler${cond < 0.99 ? '   ' + (cond * 100).toFixed(0) + ' %' : ''}   ${q.length ? q.length + ' queued, done in ' + Math.ceil(armEta()) + ' s' : 'idle'}`), bx, y, { col: AMBER, a: q.length ? 0.85 : 0.4 }); y += 16;
+      for (const j of q.slice(0, 3)) { t += j.left * 5000 / armW; drawIcon(c, Object.keys(RECIPE[j.r].out)[0], bx, y - 12, 16); txt(c, cut(`${j.r}   ${Math.ceil(t)} s${j.ai ? '' : '   by hand'}${S.printer.stall ? '   ' + S.printer.stall : ''}`, NC - 3), bx + 22, y, { a: 0.65 }); y += 16; }
+      if (q.length > 3) { txt(c, `+ ${q.length - 3} more`, bx + 22, y, { a: 0.4 }); y += 14; }
+      for (const o of (SUP.armNeed || []).filter(o2 => !q.some(j => j.r === o2.recipe)).slice(0, 2)) { txt(c, cut(`waits for the arm: ${o.item} x${o.n}`), bx, y, { a: 0.5 }); y += 14; }
+      for (const t2 in SUP.shop) { const j = SUP.shop[t2]; if (!j) continue; txt(c, cut(`${t2}: ${j.r}   ${Math.ceil(j.left / Math.max(0.05, shopSpeed(t2)))} s`), bx, y, { a: 0.5 }); y += 14; } };
+    if (G.warp !== 1 || NEEDS.asleep > 0) txt(c, NEEDS.asleep > 0 ? 'asleep: time runs' : G.warp === 0 ? (T ? 'paused' : 'paused (p)') : T ? `time ${G.warp}x` : `time ${G.warp}x   , slower   . faster`, w / 2, T ? 42 : 66, { align: 'center', col: AMBER, a: 0.7 });
     if (!st.on) {       // no suit: no instruments. What a person knows without them: the breath in the mask, the weight in the arms
-      drawNext(); txt(c, `no suit: no instruments, no link`, bx, h - 96, { col: AMBER, a: 0.6 }); bar(c, bx, h - 66, 150, P.o2 / MASK.bare, P.inAir ? 'mask off: the air in here holds' : `mask ${P.o2.toFixed(2)} kg of oxygen   about ${o2min.toFixed(0)} min`, P.o2 < 0.05 ? RED : INK);
-      bar(c, bx, h - 42, 150, P.load / 25, P.load < 1 ? 'hands empty' : `carrying ${P.load.toFixed(0)} kg${P.load > 25 ? ': too much, you can hardly walk' : P.load > 15 ? ': heavy' : ''}`, P.load > 25 ? RED : INK); bar(c, bx, h - 18, 150, P.hp / 100, P.hp > 70 ? 'unhurt' : P.hp > 35 ? 'hurt' : 'badly hurt', P.hp < 35 ? RED : INK);
-      if (S.msgT > 0) txt(c, S.msg, w / 2, 84, { align: 'center', col: AMBER, a: Math.min(0.85, S.msgT) }); if (hintL && !ui.open) txt(c, hintL, w / 2, h / 2 + 120, { align: 'center', col: AMBER, a: 0.75 });
-      if (S.mode === 'combat') txt(c, 'fists up: lmb punch   c lowers them', w / 2, h - 80, { align: 'center', col: RED, a: 0.8 });
-      txt(c, 'a d walk   w jump   f use   s step in / w step out at the door   v pick up   c fists', w / 2, h - 6, { align: 'center', a: 0.28 }); if (P.dead > 0) txt(c, 'dead', w / 2, h / 2, { align: 'center', size: 14, col: RED, a: 0.9 }); return;
+      const y0 = T ? by : h - 90;
+      txt(c, `no suit: no instruments, no link`, bx, y0 - 6, { col: AMBER, a: 0.6 }); bar(c, bx, y0 + 24, 150, P.o2 / MASK.bare, cut(P.inAir ? 'mask off: the air in here holds' : T ? `mask ${P.o2.toFixed(2)} kg   ${o2min.toFixed(0)} min` : `mask ${P.o2.toFixed(2)} kg of oxygen   about ${o2min.toFixed(0)} min`), P.o2 < 0.05 ? RED : INK);
+      bar(c, bx, y0 + 48, 150, P.load / 25, cut(P.load < 1 ? 'hands empty' : `carrying ${P.load.toFixed(0)} kg${P.load > 25 ? ': too much' : P.load > 15 ? ': heavy' : ''}`), P.load > 25 ? RED : INK); bar(c, bx, y0 + 72, 150, P.hp / 100, P.hp > 70 ? 'unhurt' : P.hp > 35 ? 'hurt' : 'badly hurt', P.hp < 35 ? RED : INK);
+      drawNext(T ? y0 + 104 : 40);
+      if (S.msgT > 0) txt(c, cut(S.msg, CC), w / 2, msgY, { align: 'center', col: AMBER, a: Math.min(0.85, S.msgT) }); if (hintL && !ui.open) txt(c, cut(hintL, CC), w / 2, h / 2 + (T ? 80 : 120), { align: 'center', col: AMBER, a: 0.75 });
+      if (S.mode === 'combat') txt(c, T ? 'fists up: fire punches' : 'fists up: lmb punch   c lowers them', w / 2, T ? h / 2 + 58 : h - 80, { align: 'center', col: RED, a: 0.8 });
+      if (!T) txt(c, 'a d walk   w jump   f use   s step in / w step out at the door   v pick up   c fists', w / 2, h - 6, { align: 'center', a: 0.28 });
+      if (P.dead > 0) txt(c, 'dead', w / 2, h / 2, { align: 'center', size: 14, col: RED, a: 0.9 }); return;
     }
     if (!BOOT.done) { let y = h / 2 - 70; for (let i = 0; i < BOOT.shown; i++) { txt(c, BOOT_LINES[i][1], w / 2 - 190, y, { col: i === BOOT.shown - 1 ? AMBER : INK, a: i === BOOT.shown - 1 ? 0.9 : 0.5 }); y += 17; } }
     // suit: body, battery, oxygen, propellant, the laser's sink. Every bar is a counted amount.
     if (!up(0.3)) return;
     bar(c, bx, by, 150, P.hp / 100, 'body ' + Math.max(0, P.hp | 0), P.hp < 35 ? RED : INK); by += 24;
     bar(c, bx, by, 150, P.bat.wh / P.bat.cap, `battery ${P.bat.wh.toFixed(0)} wh${P.charging ? '  charging' : ''}`, P.bat.wh < 60 ? RED : AMBER); by += 24;
-    bar(c, bx, by, 150, P.o2 / st.o2, `oxygen ${P.o2.toFixed(2)} kg  ${o2min.toFixed(0)} min${P.inAir ? '   in the wreck\'s air' : P.pumpNear > 0 ? '   filling at the pump' : ''}`, P.o2 < 0.15 ? RED : INK); by += 24;
-    { const N = NEEDS, wst = needWorst(); bar(c, bx, by, 150, Math.min(N.food, N.water, N.sleep, 1 - N.toilet), `food ${(N.food * 100).toFixed(0)}  water ${(N.water * 100).toFixed(0)}  sleep ${(N.sleep * 100).toFixed(0)}  toilet ${(N.toilet * 100).toFixed(0)}%${wst ? '   ' + wst : ''}`, wst ? AMBER : INK); by += 24; }
+    bar(c, bx, by, 150, P.o2 / st.o2, cut(`oxygen ${P.o2.toFixed(2)} kg  ${o2min.toFixed(0)} min${P.inAir ? '   in the wreck\'s air' : P.pumpNear > 0 ? '   filling at the pump' : ''}`), P.o2 < 0.15 ? RED : INK); by += 24;
+    { const N = NEEDS, wst = needWorst(); bar(c, bx, by, 150, Math.min(N.food, N.water, N.sleep, 1 - N.toilet), cut(T ? `food ${(N.food * 100).toFixed(0)}  water ${(N.water * 100).toFixed(0)}  sleep ${(N.sleep * 100).toFixed(0)}${wst ? '   ' + wst : ''}` : `food ${(N.food * 100).toFixed(0)}  water ${(N.water * 100).toFixed(0)}  sleep ${(N.sleep * 100).toFixed(0)}  toilet ${(N.toilet * 100).toFixed(0)}%${wst ? '   ' + wst : ''}`), wst ? AMBER : INK); by += 24; }
     bar(c, bx, by, 150, P.prop / Math.max(0.01, st.prop), `jet ${P.prop.toFixed(2)} kg`, AMBER); by += 24;
-    bar(c, bx, by, 150, P.load / st.body.str, `load ${P.load.toFixed(0)} kg   pace ${(mob.speed / 6.5 * 100).toFixed(0)}%   jump ${(mob.jump / 4.6 * 100).toFixed(0)}%   jet ${mob.jet > GRAV ? 'lifts' : 'brakes only'}   suit ${(EXO.cond * 100).toFixed(0)}%`, P.load > st.body.str * 0.83 ? AMBER : INK); by += 24;
+    bar(c, bx, by, 150, P.load / st.body.str, cut(T ? `load ${P.load.toFixed(0)} kg   pace ${(mob.speed / 6.5 * 100).toFixed(0)}%   suit ${(EXO.cond * 100).toFixed(0)}%` : `load ${P.load.toFixed(0)} kg   pace ${(mob.speed / 6.5 * 100).toFixed(0)}%   jump ${(mob.jump / 4.6 * 100).toFixed(0)}%   jet ${mob.jet > GRAV ? 'lifts' : 'brakes only'}   suit ${(EXO.cond * 100).toFixed(0)}%`), P.load > st.body.str * 0.83 ? AMBER : INK); by += 24;
     if (L.state === 'held' || L.state === 'turret') { const left = Math.max(0, Math.floor((SINK_J - L.sinkJ) / PULSE_HEAT_J)), wl = L.state === 'held' && st.packL > 0 ? `   water ${EXO.water.toFixed(1)} l` : '';
-      bar(c, bx, by, 150, Math.min(1, L.heat), `laser sink ${(L.heat * 100).toFixed(0)}%   ${left} pulses left${wl}   ${L.loop ? 'coolant line' : 'air only'}   ${L.mode}${L.optics < 0.99 ? '   optics ' + (L.optics * 100).toFixed(0) + '%' : ''}${L.state === 'turret' ? '   on its legs' : ''}`, L.heat > 0.75 ? RED : INK); }
-    else txt(c, 'unarmed: the ship laser is on its hardpoint. fists in combat mode (c)', bx, by - 5, { col: AMBER, a: 0.7 });
-    if (!up(3.5)) { if (S.msgT > 0) txt(c, S.msg, w / 2, 84, { align: 'center', col: AMBER, a: Math.min(0.85, S.msgT) }); return; }
+      bar(c, bx, by, 150, Math.min(1, L.heat), cut(T ? `laser ${(L.heat * 100).toFixed(0)}%   ${left} pulses   ${L.mode}` : `laser sink ${(L.heat * 100).toFixed(0)}%   ${left} pulses left${wl}   ${L.loop ? 'coolant line' : 'air only'}   ${L.mode}${L.optics < 0.99 ? '   optics ' + (L.optics * 100).toFixed(0) + '%' : ''}${L.state === 'turret' ? '   on its legs' : ''}`), L.heat > 0.75 ? RED : INK); by += 24; }
+    else { txt(c, cut(T ? 'unarmed: the laser is on the wreck' : 'unarmed: the ship laser is on its hardpoint. fists in combat mode (c)'), bx, by - 5, { col: AMBER, a: 0.7 }); by += 16; }
+    if (!up(3.5)) { if (S.msgT > 0) txt(c, cut(S.msg, CC), w / 2, msgY, { align: 'center', col: AMBER, a: Math.min(0.85, S.msgT) }); return; }
     // the world hears you: noise, local pollution, the nearest hive
-    const nz = env.mine, pol = env.pollAt(P.x, P.y), hn = hive.near; let ry = 96;
+    let ry = 96;
+    if (!T) {       // the dense telemetry down the right edge has no room on a phone: the windows (pack, ai) hold it all
+    const nz = env.mine, pol = env.pollAt(P.x, P.y), hn = hive.near;
     txt(c, 'signature', w - 28, 78, { align: 'right', a: 0.35 });
     txt(c, `noise ${nz.toFixed(0)} m`, w - 28, ry, { align: 'right', col: nz > 50 ? RED : nz > 25 ? AMBER : INK, a: 0.7 }); line(c, w - 180, ry + 5, w - 28, ry + 5, 0.15); line(c, w - 28 - Math.min(152, nz * 1.6), ry + 5, w - 28, ry + 5, 0.8, nz > 50 ? RED : AMBER); ry += 20;
     txt(c, `pollution ${pol.toFixed(1)} ug/m3`, w - 28, ry, { align: 'right', col: pol > 60 ? RED : pol > 20 ? AMBER : INK, a: 0.7 }); line(c, w - 180, ry + 5, w - 28, ry + 5, 0.15); line(c, w - 28 - Math.min(152, pol * 1.5), ry + 5, w - 28, ry + 5, 0.8, pol > 60 ? RED : AMBER); ry += 20;
@@ -447,8 +495,17 @@ export const surface = {
     if (SUP.full && robots.length) { txt(c, 'the hold is full: what does not fit stays where it lies', w - 28, ry, { align: 'right', col: AMBER, a: 0.6 }); ry += 15; }
     if (FILL.list.some(f => !f.done)) { txt(c, 'spoil: ' + FILL.list.filter(f => !f.done).map(f => `${f.kind} ${(100 * f.lvl / f.h).toFixed(0)} %`).join('   '), w - 28, ry, { align: 'right', a: 0.5 }); ry += 15; }
     if ((S.proposals || []).length) { txt(c, `the ai proposes a belt (${S.proposals[0].cells.length} cells): tab shows it, y plans it`, w - 28, ry, { align: 'right', col: AMBER, a: 0.55 }); ry += 15; }
-    S.gains.forEach((g, i) => { drawIcon(c, g.id, w - 52, ry + i * 24 - 4, 22); txt(c, `+ ${fmtAmt(g.id, g.n) || 'x1'} ${g.id}`, w - 58, ry + i * 24 + 10, { align: 'right', a: Math.min(0.85, g.t) }); });
+    }       // end of the right-edge telemetry
+    if (T) {       // on a phone: only what a player answers. What they picked up, and the one thing waiting on them
+      let y = by + 8;
+      if ((S.proposals || []).length) { txt(c, cut('the ai proposes a belt: plan, then accept'), bx, y, { col: AMBER, a: 0.6 }); y += 15; }
+      if (MARKET.blocked.length) { txt(c, cut('waits: ' + MARKET.blocked[0].text), bx, y, { col: AMBER, a: 0.5 }); y += 15; }
+      if (SUP.wanted.length) { txt(c, cut('ordered: ' + SUP.wanted.map(q2 => `${q2.item} x${q2.n}`).join(', ')), bx, y, { col: AMBER, a: 0.5 }); y += 15; }
+      by = y;
+      S.gains.forEach((g, i) => { drawIcon(c, g.id, bx, h / 2 + 130 + i * 24 - 16, 20); txt(c, cut(`+ ${fmtAmt(g.id, g.n) || 'x1'} ${g.id}`, 26), bx + 24, h / 2 + 130 + i * 24, { a: Math.min(0.85, g.t) }); });
+    } else S.gains.forEach((g, i) => { drawIcon(c, g.id, w - 52, ry + i * 24 - 4, 22); txt(c, `+ ${fmtAmt(g.id, g.n) || 'x1'} ${g.id}`, w - 58, ry + i * 24 + 10, { align: 'right', a: Math.min(0.85, g.t) }); });
     // altitude tape and compass strip
+    if (!T) {
     const alt = P.y; line(c, 28, h / 2 - 90, 28, h / 2 + 90, 0.25);
     for (let i = -4; i <= 4; i++) { const v = Math.round(alt / 5) * 5 + i * 5, yy = h / 2 - (v - alt) * 4; if (Math.abs(yy - h / 2) < 90) { line(c, 28, yy, 34, yy, 0.3); txt(c, v, 40, yy + 3, { a: 0.35 }); } }
     txt(c, `alt ${alt.toFixed(1)} m`, 46, h / 2 - 100); line(c, 22, h / 2, 34, h / 2, 0.8, AMBER);
@@ -458,6 +515,7 @@ export const surface = {
     line(c, w / 2, 24, w / 2, 36, 0.8, AMBER); txt(c, `lon ${Math.abs(lon).toFixed(1)} ${lon < 0 ? 'w' : 'e'}   v ${Math.hypot(P.vx, P.vy).toFixed(1)} m/s   g ${fmtEst(knownG(), '', 1)} m/s2   ${S.inside === 'wreck' ? 'inside the wreck' : sites.inside ? STORY.sites[sites.inside.kind === 'base' && sites.inside.research ? 'lab' : sites.inside.kind] : BIOME[biome(P.x)]}`, w / 2, 20, { align: 'center', a: 0.45 });
     { const px = w / 2 + 196, py = 31, pr = 13, mk = (deg, len, col, al) => { const a = (deg - lon) * Math.PI / 180; line(c, px + Math.sin(a) * pr, py - Math.cos(a) * pr, px + Math.sin(a) * (pr + len), py - Math.cos(a) * (pr + len), al, col); };
       c.strokeStyle = `rgba(${INK},0.3)`; c.lineWidth = 1; c.beginPath(); c.arc(px, py, pr, 0, 6.2832); c.stroke(); mk(0, 4, INK, 0.7); mk(180, 4, RED, 0.7); mk(lon, 5, AMBER, 0.9); }
+    }       // end of the tape and the strip
     if (S.zo > 5) {      // far out: what the ship knows, marked on the planet itself
       const al = sstep(5, 9, S.zo), mark = (x, y, label, col, k = 1) => { toScr(x, y + 8); if (scr[0] < -40 || scr[0] > w + 40 || scr[1] < -40 || scr[1] > h + 40) return; const u = planet.up(x - S.cam.x), ex = scr[0] + u[0] * 26 * k, ey = scr[1] - u[1] * 26 * k; line(c, scr[0], scr[1], ex, ey, 0.6 * al, col); txt(c, label, ex + u[0] * 8, ey - u[1] * 8 + 3, { align: u[0] > 0.3 ? 'left' : u[0] < -0.3 ? 'right' : 'center', col, a: 0.75 * al }); };
       // round 6: the planet is unknown. Only the slice your sensors have covered is shown; the rest is dark
@@ -467,17 +525,19 @@ export const surface = {
       if (S.dev || FOG.x1 - FOG.x0 > CIRC - 2) mark(planet.fix(CIRC / 2), surfaceH(CIRC / 2), 'hive: the main base', RED, 1.2);
       if (S.zo > 40) txt(c, `radius ${knownR() ? fmtEst(knownR(), ' m', 0) : '?'}   g ${fmtEst(knownG(), '', 1)} m/s2   - = zoom   m back to the body`, w / 2, h - 100, { align: 'center', a: 0.4 });
     }
-    if (S.msgT > 0) txt(c, S.msg, w / 2, 84, { align: 'center', col: AMBER, a: Math.min(0.85, S.msgT) });
-    if (F.pad) txt(c, F.pad.n >= ROCKET_PARTS ? 'rocket ready: f at the pad to board' : `rocket ${F.pad.n}/${ROCKET_PARTS} parts`, 28, h - 232, { col: AMBER, a: 0.8 });
-    if (F.printer) txt(c, 'bio-printer online: body respawns there', 28, h - 216, { a: 0.4 });
-    if (up(5.2)) drawArm(drawNext());
-    if (flora.note) txt(c, flora.note.text, w / 2, 120, { align: 'center', col: AMBER, a: Math.min(0.85, flora.note.t) });
-    if (MINE.warn) txt(c, `unsupported span ${MINE.warn.span.toFixed(1)} m, safe ${MINE.warn.safe.toFixed(1)} m: about ${MINE.warn.left.toFixed(0)} s`, w / 2, 102, { align: 'center', col: RED, a: 0.9 });
-    if (combat) txt(c, 'combat mode', w / 2, h - 80, { align: 'center', col: RED, a: 0.8 });
-    txt(c, combat ? 'lmb fire, or punch with an empty hand   rmb aim   r reload   1-9 weapon   n self-defence   c leaves combat' : 'e inventory   tab blueprint   lmb place / laser   k kerf   h scan   rmb take back (hold: take down)   q pipette   r turn   f use   v gather   x reactor   g legs   j ai   alt ranges   m planet   p , . time', w / 2, h - 6, { align: 'center', a: 0.28 });
+    if (S.msgT > 0) txt(c, cut(S.msg, CC), w / 2, msgY, { align: 'center', col: AMBER, a: Math.min(0.85, S.msgT) });
+    if (F.pad) txt(c, sayKey(F.pad.n >= ROCKET_PARTS ? 'rocket ready: f  at the pad to board' : `rocket ${F.pad.n}/${ROCKET_PARTS} parts`), bx, T ? h / 2 + 96 : h - 232, { col: AMBER, a: 0.8 });
+    if (F.printer && !T) txt(c, 'bio-printer online: body respawns there', 28, h - 216, { a: 0.4 });
+    if (up(5.2)) drawArm(drawNext(T ? by + 10 : 40));
+    if (flora.note) txt(c, cut(flora.note.text, CC), w / 2, T ? msgY + 20 : 120, { align: 'center', col: AMBER, a: Math.min(0.85, flora.note.t) });
+    if (MINE.warn) txt(c, cut(`unsupported span ${MINE.warn.span.toFixed(1)} m, safe ${MINE.warn.safe.toFixed(1)} m: about ${MINE.warn.left.toFixed(0)} s`, CC), w / 2, T ? msgY + 40 : 102, { align: 'center', col: RED, a: 0.9 });
+    if (combat) txt(c, 'combat mode', w / 2, T ? h / 2 + 58 : h - 80, { align: 'center', col: RED, a: 0.8 });
+    if (!T) txt(c, combat ? 'lmb fire, or punch with an empty hand   rmb aim   r reload   1-9 weapon   n self-defence   c leaves combat' : 'e inventory   tab blueprint   lmb place / laser   k kerf   h scan   rmb take back (hold: take down)   q pipette   r turn   f use   v gather   x reactor   g legs   j ai   alt ranges   m planet   p , . time', w / 2, h - 6, { align: 'center', a: 0.28 });
     const hint = hintL;
-    if (hint && !ui.open) txt(c, hint, w / 2, h / 2 + 120, { align: 'center', col: AMBER, a: 0.75 });
-    if (BP.hand) { const g = BP.hand; txt(c, g.decon ? `taking apart ${g.kind}` : `building ${g.kind} by hand ${(g.prog * 100).toFixed(0)}%`, w / 2, h / 2 + 138, { align: 'center', a: 0.6 }); }
+    if (hint && !ui.open) txt(c, cut(hint, CC), w / 2, T ? (h > w ? h / 2 + 78 : h - 12) : h / 2 + 120, { align: 'center', col: AMBER, a: 0.75 });
+    if (T && G.time < 30 && !ui.open && !hint) { const ta = 0.32 * Math.min(1, (30 - G.time) / 4), ty = h - Math.min(300, h * 0.54) - 10;
+      txt(c, 'left thumb walks   right thumb aims', w / 2, ty - 15, { align: 'center', a: ta }); txt(c, 'pinch to zoom', w / 2, ty, { align: 'center', a: ta }); }
+    if (BP.hand) { const g = BP.hand; txt(c, g.decon ? `taking apart ${g.kind}` : `building ${g.kind} by hand ${(g.prog * 100).toFixed(0)}%`, w / 2, T ? (h > w ? h / 2 + 96 : h - 28) : h / 2 + 138, { align: 'center', a: 0.6 }); }
     if (P.dead > 0) txt(c, 'signal lost', w / 2, h / 2, { align: 'center', size: 14, col: RED, a: 0.9 });
     if (save.slot) txt(c, save.status, 28, 20, { a: performance.now() - save.last < 2500 ? 0.5 : 0 });
     if (ui.open) return;

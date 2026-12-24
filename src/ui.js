@@ -1,7 +1,8 @@
 // the DOM interface of Act 1: square-slot hotbar, inventory window with drag and drop and split stacks, the suit
 // printer panel beside it, chest / cache / machine windows with the same grid, the blueprint bar, and the title
 // screen. Quiet and precise: 1 px lines, small monospace caps, icons from icons.js. No game logic lives here.
-import { G, events } from './core.js';
+import { G, events, input } from './core.js';
+import { TOUCH } from './touch.js';
 import { iconUrl } from './icons.js';
 import { ITEMS, RECIPES, RECIPE, SHOP, SUIT_SLOW, CARRY, EPS, inv, fmtAmt, fmtCost, printerQueue, printerCancel, toolCan, effRecipe, yieldOf } from './items.js';
 import { S, canSee } from './surface/state.js';
@@ -51,8 +52,45 @@ const CSS = `
 #plan .slot{width:44px;height:44px;border-color:rgba(110,205,255,.3);background-color:rgba(4,16,26,.8)} #plan .slot.sel{border-color:rgba(110,205,255,1);box-shadow:inset 0 0 0 1px rgba(110,205,255,.35)} #plan .slot.gh{filter:grayscale(1) brightness(1.2) sepia(1) hue-rotate(165deg) saturate(2.4);opacity:.85}
 #ui.bp .bar .slot{border-color:rgba(110,205,255,.28)}
 .slot.plan::after{content:'';position:absolute;right:2px;top:2px;width:6px;height:6px;border:1px dashed rgba(110,205,255,.9)}
+/* ---- touch: the same interface, with the hotbar out of the thumbs' way, text you can read at arm's length and
+   windows that fit a phone in either orientation. Nothing here applies on a desktop. ---- */
+body.touch #ui{font-size:12px;line-height:1.45}
+body.touch #ui .bar{left:50%;bottom:auto;top:calc(env(safe-area-inset-top) + 6px);transform:translateX(-50%);display:grid;grid-template-columns:repeat(9,46px);gap:4px}
+body.touch .slot{width:46px;height:46px}
+body.touch .slot .n{font-size:11px}
+body.touch .slot .k{font-size:9px}
+body.touch #plan{left:50%;bottom:auto;top:calc(env(safe-area-inset-top) + 108px);border-style:solid;flex-wrap:wrap;justify-content:center;max-width:calc(100vw - 96px);box-sizing:border-box}
+body.touch #plan .slot{width:46px;height:46px}
+body.touch #bpinfo{left:env(safe-area-inset-left);right:env(safe-area-inset-right);bottom:calc(min(300px,54vh) + 14px);top:auto;transform:none;white-space:normal;text-align:center;line-height:1.5;padding:0 10px;font-size:11px}
+body.touch #win{top:0;left:0;transform:none;width:100vw;height:100vh;padding:calc(env(safe-area-inset-top) + 6px) calc(env(safe-area-inset-right) + 6px) 64px calc(env(safe-area-inset-left) + 6px);box-sizing:border-box;overflow:auto;-webkit-overflow-scrolling:touch;touch-action:pan-x pan-y;flex-wrap:wrap;align-content:flex-start;gap:8px;background:rgba(2,3,5,.72)}
+body.touch #win .pan{min-width:0 !important;max-width:100%}
+body.touch #win .note{max-width:min(92vw,520px) !important}
+body.touch #win .qr{height:auto;min-height:26px;white-space:normal}
+body.touch #win .qr .qw{min-width:0 !important;max-width:none !important}
+body.touch #win .qr .qk{width:auto;min-width:72px}
+body.touch #win .qb{width:30px;height:30px;line-height:28px}
+body.touch #win #reach{max-height:none !important}
+body.touch .g9{grid-template-columns:repeat(9,46px)}
+body.touch .g6{grid-template-columns:repeat(6,46px)}
+body.touch .g4{grid-template-columns:repeat(4,46px)}
+body.touch #tip{font-size:12px;white-space:pre-wrap;max-width:min(88vw,420px);padding:9px 11px}
+body.touch #title .btn{padding:14px 18px;font-size:13px;min-width:240px}
+body.touch #title h1{font-size:18px;letter-spacing:.34em;padding:0 10px;text-align:center}
+body.touch #title .sub{font-size:11px;padding:0 14px;max-width:92vw}
+body.touch .btn{padding:9px 14px;min-height:22px}
+@media (max-width:600px){ body.touch #ui .bar{grid-template-columns:repeat(5,46px)} body.touch #win{flex-direction:column;flex-wrap:nowrap} body.touch .g9{grid-template-columns:repeat(6,46px)} }
 `;
-let root, bar, win, tip, heldEl, title, bpinfo, plan, held = null, sig = '', downAt = null, mx = 0, my = 0;
+let root, bar, win, tip, heldEl, title, bpinfo, plan, held = null, sig = '', downAt = null, mx = 0, my = 0, tipT = 0, lp = null, lpT = 0;
+// on a touch screen nothing hovers: a tap on a slot, a recipe or a button says what it is for a few seconds, beside it
+function showTip(t) {
+  const s = t.dataset.tip; clearTimeout(tipT);
+  if (!s) { tip.style.display = 'none'; return; }
+  tip.textContent = s; tip.style.display = 'block'; tip.style.left = '0px'; tip.style.top = '0px';
+  const r = t.getBoundingClientRect(), b = tip.getBoundingClientRect();
+  let y = r.bottom + 8; if (y + b.height > innerHeight - 6) y = Math.max(6, r.top - b.height - 8);
+  tip.style.left = Math.max(6, Math.min(innerWidth - b.width - 6, r.left + r.width / 2 - b.width / 2)) + 'px'; tip.style.top = y + 'px';
+  tipT = setTimeout(() => { tip.style.display = 'none'; }, 4000);
+}
 const el = (tag, cls, html) => { const e = document.createElement(tag); if (cls) e.className = cls; if (html) e.innerHTML = html; return e; };
 const slotHtml = (s, a = '', extra = '') => `<div class="slot ${a}" ${extra} ${s ? `style="background-image:url(${iconUrl(s.id)})"` : ''}>${s ? `<span class="n">${fmtAmt(s.id, s.n)}</span>` : ''}`;
 export const ui = { open: false, ai: false,
@@ -61,10 +99,29 @@ export const ui = { open: false, ai: false,
     root = el('div'); root.id = 'ui'; document.body.appendChild(root);
     bar = el('div', 'bar'); win = el('div'); win.id = 'win'; tip = el('div'); tip.id = 'tip'; heldEl = el('div'); heldEl.id = 'held'; title = el('div'); title.id = 'title'; bpinfo = el('div'); bpinfo.id = 'bpinfo'; plan = el('div'); plan.id = 'plan';
     root.append(bar, plan, bpinfo, win, title, tip, heldEl);
-    root.addEventListener('mousedown', e => { const t = e.target.closest('[data-a]'); if (!t) return; e.preventDefault(); act(t, e.button, e.shiftKey); downAt = t; events.emit('gesture'); });
-    root.addEventListener('mouseup', e => { const t = e.target.closest('[data-a="slot"]'); if (t && downAt && t !== downAt && held && downAt.dataset.a === 'slot') act(t, 0, false); downAt = null; });
+    // pointer, not mouse: the same code serves a mouse, a finger and a stylus. A finger would otherwise be given
+    // synthesised mouse events, and the touch layer swallows those to stop the page scrolling and zooming.
+    root.addEventListener('pointerdown', e => {
+      const t = e.target.closest('[data-a]'); if (!t) return;
+      if (e.pointerType !== 'mouse' && t.hasPointerCapture && t.hasPointerCapture(e.pointerId)) t.releasePointerCapture(e.pointerId);   // so the release lands on the slot under the finger, not the one it started on
+      e.preventDefault(); events.emit('gesture');
+      if (e.pointerType === 'mouse') { act(t, e.button, e.shiftKey || input.key('Shift')); downAt = t; return; }
+      // a finger: the tap does the main thing when it lifts, a press and hold does what the right button does, and a
+      // drag picks the stack up at once so it can be dropped on another slot
+      lp = { el: t, x: e.clientX, y: e.clientY, done: false };
+      showTip(t);                                      // no hover on a phone: a tap says what the thing is as well as using it
+      clearTimeout(lpT); lpT = setTimeout(() => { if (!lp) return; lp.done = true; act(lp.el, 2, false); if (navigator.vibrate) try { navigator.vibrate(12); } catch (_) {} }, 430);
+    });
+    root.addEventListener('pointerup', e => {
+      clearTimeout(lpT);
+      if (lp) { const l = lp; lp = null; if (!l.done) { act(l.el, 0, input.key('Shift')); downAt = null; return; } downAt = null; return; }
+      const t = e.target.closest && e.target.closest('[data-a="slot"]'); if (t && downAt && t !== downAt && held && downAt.dataset.a === 'slot') act(t, 0, false); downAt = null;
+    });
+    root.addEventListener('pointercancel', () => { clearTimeout(lpT); lp = null; downAt = null; });
     root.addEventListener('contextmenu', e => e.preventDefault());
-    addEventListener('mousemove', e => { mx = e.clientX; my = e.clientY; const t = e.target.closest && e.target.closest('[data-tip]'); if (t) { tip.textContent = t.dataset.tip; tip.style.display = 'block'; tip.style.left = Math.min(innerWidth - 440, mx + 16) + 'px'; tip.style.top = (my + 18) + 'px'; } else tip.style.display = 'none'; heldEl.style.left = (mx - 26) + 'px'; heldEl.style.top = (my - 26) + 'px'; });
+    addEventListener('pointermove', e => { mx = e.clientX; my = e.clientY; heldEl.style.left = (mx - 26) + 'px'; heldEl.style.top = (my - 26) + 'px';
+      if (lp && !lp.done && Math.abs(mx - lp.x) + Math.abs(my - lp.y) > 12) { clearTimeout(lpT); act(lp.el, 0, false); downAt = lp.el; lp = null; }   // a drag: pick it up now, drop it where the finger lifts
+      if (e.pointerType !== 'mouse') return; const t = e.target.closest && e.target.closest('[data-tip]'); if (t) { tip.textContent = t.dataset.tip; tip.style.display = 'block'; tip.style.left = Math.min(innerWidth - 440, mx + 16) + 'px'; tip.style.top = (my + 18) + 'px'; } else tip.style.display = 'none'; heldEl.style.left = (mx - 26) + 'px'; heldEl.style.top = (my - 26) + 'px'; });
   },
   // J: the AI's window (build queue, stock targets, logistics) in place of the inventory
   toggleAI(force) { const on = force === undefined ? !(this.open && this.ai) : force; this.ai = on; S.aiOpen = on; this.toggle(on); this.ai = on; S.aiOpen = on; },
@@ -89,6 +146,8 @@ export const ui = { open: false, ai: false,
     const toolHint = !tl ? '' : tk === 'decon' ? '<b>deconstruction planner</b> &nbsp; drag a box: machines, decks, plans and trees in it are taken down by the robots &nbsp; shift+drag unmarks' : tk === 'upgrade' ? '<b>upgrade planner</b> &nbsp; drag a box: belts get fast belts, a shaft rig the modules it lacks' : pg ? `<b>${tl.id}</b>${tk === 'book' ? ' page ' + ((tl.d.sel || 0) + 1) + ' / ' + tl.d.pages.length : ''} &nbsp; ${pg.ents.length} things &nbsp; lmb pastes it as plans &nbsp; r mirrors${tk === 'book' ? ' &nbsp; shift+r next page' : ''} &nbsp; shift+drag copies an area again` : `<b>${tl.id}</b> &nbsp; empty: drag a box over what stands or is planned to copy it`;
     bpinfo.innerHTML = tl ? toolHint + (bp ? ' &nbsp; tab leaves' : '') : bp ? `<b>blueprint mode</b> &nbsp; ${S.tool === 'clear' ? 'clear terrain: drag a rectangle &nbsp; rmb cancel' : cur ? (isBeltKind(cur) ? beltHint(cur) : `${cur}: ${S.has(costOf(cur)) ? 'lmb place' : 'lmb plan a ghost'} &nbsp; rmb take back &nbsp; r rotate`) + ' &nbsp; q pipette' : 'pick from the row, a slot, or q over a machine'}${(S.proposals || []).length ? ' &nbsp; <b>the ai proposes a belt: y plans it</b>' : ''} &nbsp; queued ${BP.ghosts.length} &nbsp; tab leaves`
       : cur ? (isBeltKind(cur) ? beltHint(cur) : `${cur}: lmb place &nbsp; r rotate`) + ` &nbsp; rmb take back (hold: take it down now) &nbsp; q clear the cursor &nbsp; tab plans what you do not hold` : '';
+    // the same line said in buttons instead of keys when the thumbs are driving
+    if (TOUCH.on && bpinfo.innerHTML) bpinfo.innerHTML = bpinfo.innerHTML.replace(/\blmb\b/g, 'fire').replace(/\brmb\b/g, '2nd').replace(/\btab\b/g, 'the plan button').replace(/\bq\b/g, 'pick').replace(/\br\b/g, 'turn').replace(/press and drag/g, 'drag with one finger');
     heldEl.style.display = held ? 'block' : 'none'; if (held) { heldEl.style.backgroundImage = `url(${iconUrl(held.id)})`; heldEl.innerHTML = `<span class="n">${fmtAmt(held.id, held.n)}</span>`; }
     win.style.display = this.open ? 'flex' : 'none'; win.className = this.ai ? 'ai' : ''; if (!this.open) return;
     if (this.ai) { win.innerHTML = aiPanels(); return; }
@@ -100,7 +159,7 @@ export const ui = { open: false, ai: false,
     const st = suitStats(), L = SUP.ledger && SUP.ledger.length ? SUP.ledger : ledger(), nb = robots.length, inReach = id => { const r = reachable(id, L, nb); return r.n; }, canMake = r => Object.keys(r.in).every(k => inReach(k) >= r.in[k] - 1e-9);
     h += `<div class="pan"><h4>${st.on ? 'on you: the suit' : 'on you'}<b>${inv.mass(S.inv).toFixed(0)} / ${st.carry} kg</b></h4>${grid(S.inv, 'p', 9, 9)}<div class="sep"></div>${grid(S.inv, 'p', 9, 0, 9)}<div class="sep"></div>`
       + (st.on ? `<div class="row"><span>battery</span><b>${P.bat.wh.toFixed(0)} / ${P.bat.cap} Wh</b></div><div class="row"><span>oxygen</span><b>${P.o2.toFixed(2)} kg</b></div><div class="row"><span>jet propellant</span><b>${P.prop.toFixed(1)} kg</b></div>` : `<div class="row"><span>no suit: about 25 kg before you slow, 60 at most</span></div>`)
-      + `<div class="row" style="margin-top:6px;color:rgba(159,179,191,.35)"><span>lmb move &nbsp; rmb split / place one &nbsp; shift quick move</span></div>`
+      + `<div class="row" style="margin-top:6px;color:rgba(159,179,191,.35)"><span>${TOUCH.on ? 'tap to take, tap again to put down &nbsp; press and hold splits a stack' : 'lmb move &nbsp; rmb split / place one &nbsp; shift quick move'}</span></div>`
       + (st.on ? `<span class="btn" data-a="newbp" data-tip="a blueprint is data: a new empty one costs nothing\nselect its slot, drag a box over what stands or is planned to copy it, click to paste it\ndrop a blueprint on a blueprint book to file it as a page">new blueprint</span><span class="btn" data-a="clearbp" data-tip="empties the blueprint (or the book's current page) in the selected slot">clear the selected blueprint</span>` : '')
       // in reach: everything the network holds that a robot can bring within the reach time, by category, with where it is and how long it takes
       + `<div class="sep"></div><h4>in reach: the whole network is your inventory<b>${STOCK.reachS} s</b></h4><div id="reach" style="max-height:170px;overflow:hidden">`
@@ -128,9 +187,9 @@ export const ui = { open: false, ai: false,
   title(hasSave, info) {
     return new Promise(res => {
       root.style.display = 'block'; title.style.display = 'flex'; let armed = false;
-      const draw = () => { title.innerHTML = `<h1>${STORY.title}</h1>` + (hasSave ? `<span class="btn" data-a="t-continue">continue</span>` : '') + `<span class="btn" data-a="t-new">${armed ? 'confirm: the saved game is replaced' : 'new game'}</span><div class="sub">${hasSave ? info : 'no saved game'}<br>progress is saved in this browser every 30 s &nbsp; f1 dev menu, export and import</div>`; };
+      const draw = () => { title.innerHTML = `<h1>${STORY.title}</h1>` + (hasSave ? `<span class="btn" data-a="t-continue">continue</span>` : '') + `<span class="btn" data-a="t-new">${armed ? 'confirm: the saved game is replaced' : 'new game'}</span><div class="sub">${hasSave ? info : 'no saved game'}<br>progress is saved in this browser every 30 s${TOUCH.on ? '' : ' &nbsp; f1 dev menu, export and import'}${TOUCH.on ? '<br><br>left thumb walks and jumps &nbsp; right thumb aims<br>the round buttons do the rest' : ''}</div>`; };
       draw();
-      title.onmousedown = e => { const t = e.target.closest('[data-a]'); if (!t) return; e.stopPropagation(); events.emit('gesture'); if (t.dataset.a === 't-continue') { title.style.display = 'none'; res('continue'); } else if (hasSave && !armed) { armed = true; draw(); } else { title.style.display = 'none'; res('new'); } };
+      title.onpointerdown = e => { const t = e.target.closest('[data-a]'); if (!t) return; e.preventDefault(); e.stopPropagation(); events.emit('gesture'); if (t.dataset.a === 't-continue') { title.style.display = 'none'; res('continue'); } else if (hasSave && !armed) { armed = true; draw(); } else { title.style.display = 'none'; res('new'); } };
     });
   },
 };

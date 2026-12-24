@@ -7,6 +7,7 @@ import { space, Sp } from './space/index.js';
 import { runTests } from './test.js';
 import { save } from './save.js';
 import { ui } from './ui.js';
+import { TOUCH, initTouch, stepTouch } from './touch.js';
 
 const acts = { surface, space }, DT = 1 / 120, frames = [], q = new URLSearchParams(location.search);
 let acc = 0, last = 0, showLog = false, started = { surface: false, space: false };
@@ -34,6 +35,7 @@ function frame(now) {
   requestAnimationFrame(frame);
   if (window.__dev.still) { last = 0; return; }       // a tool is stepping the game itself (tools/play.mjs): nothing is drawn and no time passes until it lets go
   const real = Math.min(0.1, (now - last) / 1000); if (last) frames.push(now - last); if (frames.length > 1200) frames.shift(); last = now; G.real += real;
+  stepTouch();       // the thumbs become keys and a mouse before anything reads them
   if (input.hit('F1')) devMenu(); if (input.hit('o')) showLog = !showLog;
   // round 6 (docs/SCIENCE.md V9): time controls on the surface. P pauses, , and . step through 1x, 3x, 10x. Asleep,
   // time runs at 20x until you wake. More steps a frame, the same 120 Hz step: the simulation stays what it is.
@@ -55,7 +57,7 @@ window.addEventListener('unhandledrejection', e => console.error('unhandled: ' +
 addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') save.flush(); });
 addEventListener('pagehide', () => save.flush());
 async function boot() {
-  initRender(); initInput(document.getElementById('gl'));
+  initRender(); initInput(document.getElementById('gl')); initTouch();
   // a URL that names an act, a scenario or the tests starts at once and does not touch the saved game (unless it
   // names a slot); the bare URL shows the title screen and plays in the slot "main"
   const direct = q.has('act') || q.has('scenario') || G.test, slot = q.get('slot') || (direct ? null : 'main');

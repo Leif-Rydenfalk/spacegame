@@ -6,6 +6,7 @@ import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { G } from './core.js';
+import { TOUCH } from './touch.js';
 
 export const R = { renderer: null, composer: null, camera: null, scenes: {}, hud: null, bloom: null, final: null, dpr: 1, pre: [], rts: [] };
 // a render target that follows the canvas size at a fraction of its resolution (the parallax backdrop renders into one)
@@ -49,7 +50,9 @@ export function initRender() {
   resize(); addEventListener('resize', resize);
 }
 function resize() {
-  const w = innerWidth, h = innerHeight, dpr = R.dpr = Math.min(devicePixelRatio || 1, 2);
+  // a phone has three times the pixels of a laptop and a tenth of the fill rate: cap what we draw at about 1 Mpx
+  const w = innerWidth, h = innerHeight, cap = TOUCH.coarse ? Math.min(1.5, Math.sqrt(1.1e6 / (w * h))) : 2;
+  const dpr = R.dpr = Math.max(1, Math.min(devicePixelRatio || 1, cap));
   G.w = w; G.h = h;
   R.renderer.setPixelRatio(dpr); R.renderer.setSize(w, h, false);
   R.composer.setPixelRatio(dpr); R.composer.setSize(w, h);

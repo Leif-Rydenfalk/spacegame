@@ -8,6 +8,7 @@ export const G = {
   time: 0, real: 0, frame: 0, paused: false, warp: 1,
   playerId: 'local-player', // demo 1: local id. Final architecture: the ce-net identity that owns the ships.
   w: 1, h: 1, shake: 0, exposure: 1,
+  hudK: 1,        // hud text scale: 1 on a desktop, a fifth bigger on a phone, where 10 px cannot be read (touch.js)
 };
 
 const handlers = {};

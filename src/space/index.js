@@ -5,6 +5,7 @@ import { audio } from '../audio.js';
 import { txt, line, bar, bracket, fmt, AMBER, RED, INK } from '../hud.js';
 import { drawIcon } from '../icons.js';
 import { save } from '../save.js';
+import { TOUCH } from '../touch.js';
 import { bodies, bodyState, patch, elFromState, stateAtNu, trueAnomaly, apo, peri, period, timeToNu, HOME, STAR, GIANT, ATMO, G0 } from './orbit.js';
 import { Sp, K, mul } from './state.js';
 import { PARTS, BUILDABLE, BP, CELL, makeShip, recalc, stepShip, railShip, drawShip, islands, partAt, partWorld } from './ship.js';
@@ -50,6 +51,22 @@ function autopilot(me, dt) {
   else { me.coast = true; const ra = el.a * (1 + el.e), dv = Math.sqrt(b.mu / ra) - Math.sqrt(Math.max(0, b.mu * (2 / ra - 1 / el.a))), bt = dv * me.m / me.thrust, tAp = timeToNu(el, Sp.t, Math.PI), near = tAp < bt * 0.5 + 1 || tAp > period(el) - bt;
     me.hold = near ? up + Math.PI / 2 : Math.atan2(me.v[1], me.v[0]); me.throttle = near && Math.abs(angDiff(me.hold, me.ang)) < 0.2 ? 1 : 0; if (ap < 200e3 && alt < ATMO.top) me.coast = false; }
 }
+// ---- touch (touch.js): the left thumb turns the ship and burns, the right thumb lays the guns on -----------------
+const MORE2 = [
+  { id: 'lock', label: 'hold<br>throttle', key: 'z' }, { id: 'cut', label: 'cut<br>throttle', key: 'x' }, { id: 'retro', label: 'retro', key: 's' },
+  { id: 'up', label: 'strafe<br>up', key: 'q' }, { id: 'dn', label: 'strafe<br>down', key: 'e' }, { id: 'focus', label: 'focus', key: 'Tab' },
+  { id: 'pred', label: 'paths', key: 'n' }, { id: 'hangar', label: 'hangar', key: 'b' }, { id: 'auto', label: 'auto<br>pilot', key: 'p' },
+];
+function touchCtx() {
+  TOUCH.anchor = () => [G.w / 2, G.h / 2];
+  TOUCH.reachPx = Math.min(G.w, G.h) * 0.4;
+  const hg = !!Sp.hangar;
+  const b = hg ? [{ id: 'close', label: 'leave<br>hangar', key: 'b' }]
+    : [{ id: 'map', label: 'map', key: 'm' }, { id: 'warpd', label: 'time -', key: ',' }, { id: 'warpu', label: 'time +', key: '.' },
+      { id: 'target', label: 'target', key: 't' }, { id: 'auto', label: 'auto<br>pilot', key: 'p' }, { id: 'more', label: 'more', panel: true }];
+  TOUCH.ctx = { act: 'space', primary: hg ? 'place' : 'guns', second: hg ? 'remove' : 'laser', jump: hg ? 'parts' : 'burn', jumpKey: hg ? 'b' : 'w',
+    use: hg ? 'leave' : 'hangar', useKey: 'b', buttons: b, more: hg ? [] : MORE2 };
+}
 function hangarInput() {
   const me = Sp.me, k = 1 / 0.03;
   if (input.clicked[0] && input.mx < 300) { const i = Math.floor((input.my - 128) / 22); if (i >= 0 && i < BUILDABLE.length) { sel = BUILDABLE[i]; audio.play('click'); } return; }
@@ -67,6 +84,7 @@ export const space = {
   enter(data) { if (data && data.launch) { deadT = 0; setupLaunch(false, data.lon); } },
   step(dt) {
     const me = Sp.me; Sp.msgT -= dt; Sp.flash = Math.max(0, (Sp.flash || 0) - dt * 1.5); G.shake = Math.max(0, G.shake - dt * (0.6 + G.shake * 6));
+    if (TOUCH.on) touchCtx();
     if (input.hit('b') && me && !me.dead) { Sp.hangar = !Sp.hangar; audio.play('click'); }
     if (Sp.hangar) { hangarInput(); return; }
     if (input.wheel) { Sp.cam.scale = clamp(Sp.cam.scale * Math.exp(input.wheel * 0.0017), 0.01, 1e10); autoZoom = false; mapI = 0; }
@@ -158,27 +176,33 @@ export const space = {
     if (!me) return;
     if (me.dead) { txt(c, 'ship lost. the wreck stays yours.', w / 2, h / 2, { align: 'center', size: 14, col: RED, a: 0.9 }); return; }
     const bo = bodies[me.body], r = Math.hypot(me.p[0], me.p[1]), sp = Math.hypot(me.v[0], me.v[1]), el = elFromState(me.p[0], me.p[1], me.v[0], me.v[1], bo.mu, Sp.t);
-    const rows = [['ref', bo.name], ['alt', fmt.m(r - bo.R)], ['vel', fmt.v(sp)], ['ap', el.e < 1 ? fmt.m(apo(el) - bo.R) : 'escape'], ['pe', fmt.m(peri(el) - bo.R)], ['period', el.e < 1 ? fmt.t(period(el)) : '-'], ['ecc', el.e.toFixed(4)], ['', ''],
-      ['mass', (me.m / 1000).toFixed(2) + ' t'], ['dv left', fmt.v(me.dv)], ['thrust', (me.thrust * me.throttle / 1000).toFixed(0) + ' kN'], ['accel', (me.acc || 0).toFixed(2) + ' m/s2'], ['spin', (me.angVel * 57.3).toFixed(1) + ' deg/s'], ['cargo', `${me.ore | 0}/${me.cargoCap} ore`]];
-    rows.forEach(([k, v], i) => { txt(c, k, 28, 96 + i * 15, { a: 0.35 }); txt(c, v, 96, 96 + i * 15, { a: 0.7 }); });
-    bar(c, 28, h - 58, 150, me.fuelCap ? me.fuel / me.fuelCap : 0, `fuel ${me.fuel.toFixed(2)} t`, AMBER); bar(c, 28, h - 34, 150, me.throttle, `throttle ${Math.round(me.throttle * 100)}%${Sp.pilot ? '  autopilot: ' + Sp.pilot : ''}`);
-    if (me.q > 500) txt(c, `drag ${(me.q / 1000).toFixed(0)} kN`, 28, h - 84, { col: AMBER, a: 0.8 });
+    const T = TOUCH.on;
+    const rows = T ? [['alt', fmt.m(r - bo.R)], ['vel', fmt.v(sp)], ['ap', el.e < 1 ? fmt.m(apo(el) - bo.R) : 'escape'], ['pe', fmt.m(peri(el) - bo.R)], ['dv left', fmt.v(me.dv)], ['cargo', `${me.ore | 0}/${me.cargoCap} ore`]]
+      : [['ref', bo.name], ['alt', fmt.m(r - bo.R)], ['vel', fmt.v(sp)], ['ap', el.e < 1 ? fmt.m(apo(el) - bo.R) : 'escape'], ['pe', fmt.m(peri(el) - bo.R)], ['period', el.e < 1 ? fmt.t(period(el)) : '-'], ['ecc', el.e.toFixed(4)], ['', ''],
+        ['mass', (me.m / 1000).toFixed(2) + ' t'], ['dv left', fmt.v(me.dv)], ['thrust', (me.thrust * me.throttle / 1000).toFixed(0) + ' kN'], ['accel', (me.acc || 0).toFixed(2) + ' m/s2'], ['spin', (me.angVel * 57.3).toFixed(1) + ' deg/s'], ['cargo', `${me.ore | 0}/${me.cargoCap} ore`]];
+    const rx0 = T ? 12 : 28, ry0 = T ? 62 : 96;
+    rows.forEach(([k, v], i) => { txt(c, k, rx0, ry0 + i * (T ? 17 : 15), { a: 0.35 }); txt(c, v, rx0 + (T ? 76 : 68), ry0 + i * (T ? 17 : 15), { a: 0.7 }); });
+    const fy = T ? ry0 + rows.length * 17 + 22 : h - 58;
+    bar(c, rx0, fy, 150, me.fuelCap ? me.fuel / me.fuelCap : 0, `fuel ${me.fuel.toFixed(2)} t`, AMBER); bar(c, rx0, fy + 24, 150, me.throttle, `throttle ${Math.round(me.throttle * 100)}%${Sp.pilot ? '  auto: ' + Sp.pilot : ''}`);
+    if (me.q > 500) txt(c, `drag ${(me.q / 1000).toFixed(0)} kN`, rx0, T ? fy + 48 : h - 84, { col: AMBER, a: 0.8 });
     const mx = X((bs[0] + me.p[0] - cx) / sc), my = Y((bs[1] + me.p[1] - cy) / sc); if (me.rad / sc < 9) bracket(c, mx, my, 9, INK, 0.7);
     // Ap, Pe and SOI exit markers on the predicted conic
     const M = Sp.mark; if (M) { const mk = (nu, lab, val) => { stateAtNu(M.el, nu, st); const x = X((M.ox + st[0] - cx) / sc), y = Y((M.oy + st[1] - cy) / sc); if (x < 0 || y < 0 || x > w || y > h) return; c.strokeStyle = `rgba(${AMBER},0.9)`; c.lineWidth = 1; c.beginPath(); c.moveTo(x, y - 5.5); c.lineTo(x + 5.5, y); c.lineTo(x, y + 5.5); c.lineTo(x - 5.5, y); c.closePath(); c.stroke(); txt(c, `${lab} ${val}`, x + 10, y + 3, { col: AMBER, a: 0.85 }); };
       mk(0, 'pe', fmt.m(peri(M.el) - M.R)); if (M.el.e < 1 && M.exit === null) mk(Math.PI, 'ap', fmt.m(apo(M.el) - M.R)); if (M.exit !== null) mk(M.exit, 'soi exit', ''); }
     // ships: brackets, ownership, target data and the lead point
-    let fy = 96; txt(c, 'fleet (owner ' + G.playerId + ')', w - 28, 78, { align: 'right', a: 0.35 });
+    let fy2 = 96; if (!T) txt(c, 'fleet (owner ' + G.playerId + ')', w - 28, 78, { align: 'right', a: 0.35 });
     for (const s of Sp.ships) {
       if (!s.m) continue; bodyState(s.body, Sp.t, st); const x = X((st[0] + s.p[0] - cx) / sc), y = Y((st[1] + s.p[1] - cy) / sc), on = x > 0 && y > 0 && x < w && y < h, d = Math.hypot(s.p[0] - me.p[0], s.p[1] - me.p[1]);
-      if (s.owner === G.playerId && !s.debris && fy < 260) { txt(c, `${s.name}${s.drone ? ' ' + s.id + ' ' + s.drone.state + ' ' + (s.drone.load | 0) : s.station ? ` ore ${s.ore.toFixed(0)} metal ${s.metal.toFixed(0)}` : ''}  ${s === me ? '' : fmt.m(d)}`, w - 28, fy, { align: 'right', a: 0.6 }); fy += 15; }
+      if (!T && s.owner === G.playerId && !s.debris && fy2 < 260) { txt(c, `${s.name}${s.drone ? ' ' + s.id + ' ' + s.drone.state + ' ' + (s.drone.load | 0) : s.station ? ` ore ${s.ore.toFixed(0)} metal ${s.metal.toFixed(0)}` : ''}  ${s === me ? '' : fmt.m(d)}`, w - 28, fy2, { align: 'right', a: 0.6 }); fy2 += 15; }
       if (s.drone && on && s.drone.tx !== undefined && sc > 0.6) { c.setLineDash([2, 5]); line(c, x, y, X((s.drone.tx - cx) / sc), Y((s.drone.ty - cy) / sc), 0.3); c.setLineDash([]); }
       if (!on || s === me) continue;
       if (s.org && !s.debris) { const rr = Math.max(10, s.rad / sc + 4); bracket(c, x, y, rr, s === Sp.target ? RED : AMBER, s === Sp.target ? 0.9 : 0.5);
         if (s === Sp.target) { txt(c, `hive  ${fmt.m(d)}  ${fmt.v(Math.hypot(s.v[0] - me.v[0], s.v[1] - me.v[1]))}`, x + rr + 8, y + 3, { col: RED, a: 0.8 }); const lp = leadPoint(me, s, SHELL_V); if (lp) { const lx = X((st[0] + lp[0] - cx) / sc), ly = Y((st[1] + lp[1] - cy) / sc); c.strokeStyle = `rgba(${RED},0.9)`; c.beginPath(); c.arc(lx, ly, 5, 0, TAU); c.stroke(); line(c, lx - 9, ly, lx - 5, ly, 0.9, RED); line(c, lx + 5, ly, lx + 9, ly, 0.9, RED); txt(c, `lead ${lp[2].toFixed(1)} s`, lx + 12, ly + 18, { col: RED, a: 0.7 }); } } }
       else if (s.rad / sc < 9 && !s.debris) { bracket(c, x, y, 8, INK, 0.45); if (s.station) txt(c, 'depot', x + 13, y + 3, { a: 0.5 }); }
     }
-    txt(c, 'w thrust  z/x lock/cut  a/d rotate  q/e strafe  s retro  lmb cannon  rmb laser  wheel zoom  m map  , . warp  t target  tab focus  b hangar  p autopilot', w / 2, h - 14, { align: 'center', a: 0.28 });
+    if (!T) txt(c, 'w thrust  z/x lock/cut  a/d rotate  q/e strafe  s retro  lmb cannon  rmb laser  wheel zoom  m map  , . warp  t target  tab focus  b hangar  p autopilot', w / 2, h - 14, { align: 'center', a: 0.28 });
+    else if (Sp.t < 40) { const ty = h - Math.min(300, h * 0.54) - 10, ta = 0.32 * Math.min(1, (40 - Sp.t) / 5);
+      txt(c, 'left thumb turns and burns', w / 2, ty - 15, { align: 'center', a: ta }); txt(c, 'right thumb aims   pinch to zoom', w / 2, ty, { align: 'center', a: ta }); }
     const ax = input.mx, ay = input.my; line(c, ax - 9, ay, ax - 3, ay, 0.7); line(c, ax + 3, ay, ax + 9, ay, 0.7); line(c, ax, ay - 9, ax, ay - 3, 0.7); line(c, ax, ay + 3, ax, ay + 9, 0.7);
   },
 };
