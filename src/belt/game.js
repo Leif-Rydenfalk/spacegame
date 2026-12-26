@@ -23,6 +23,7 @@ import { fill } from '../sim/rock.js';
 import { Gfx } from './gfx.js';
 import { UI } from './ui.js';
 import { Command } from './command.js';
+import { Table } from './table.js';
 import { YardUI } from './yard-ui.js';
 import { Quick } from './yard-hand.js';
 import { Warm } from './warm.js';
@@ -57,14 +58,14 @@ function boot() {
   resize(); const scn = q.get('scn') || ''; g.ui = new UI(g); g.debug = new Debug(g); g.report = new Report(g); if (q.has('debug')) g.debug.toggle();
   if (q.has('mp')) { g.net = new Net(g, /[.:]/.test(q.get('mp')) ? q.get('mp') : location.host, q.get('name') || 'pilot'); }
   else { let s = null; if (!scn && !q.has('new') && !q.has('seed')) try { s = JSON.parse(localStorage.getItem(SAVE)); } catch { s = null; } if (scn || q.has('seed')) g.noSave = true; if (s && s.v === 3) { try { g.W = World.load(s); g.say('welcome back'); } catch (e) { console.error(e); s = null; } } if (!s) { g.W = new World({ seed: +(q.get('seed') || 7) }).begin(scn); } g.W.join(g.pid, 'you'); if (g.W.yard) g.yd = new YardUI(g); }
-  g.command = new Command(g); if (!g.yd) g.quick = new Quick(g); g.warm = new Warm(g);
+  g.command = new Command(g); if (!g.yd) g.quick = new Quick(g); g.warm = new Warm(g); g.table = new Table(g);
   requestAnimationFrame(t => { last = t; requestAnimationFrame(frame); });
 }
 addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') g.save(); }); addEventListener('pagehide', g.save);
 
 // ---- input ------------------------------------------------------------------------------------------------------------
 const typing = e => e.target && /INPUT|TEXTAREA/.test(e.target.tagName);
-addEventListener('keydown', e => { if (typing(e)) return; const k = e.key.toLowerCase(); if (k === 'b' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); snd.start(); if (!e.repeat) g.report.open(); return; } if (g.report.typing) { snd.start(); g.report.key(e); return; } if (k === 'f3') { e.preventDefault(); if (!e.repeat) g.debug.toggle(); return; } if (g.quick && !g.ui.men && g.quick.key(k, e)) { snd.start(); return; } if (k === 'y' && g.warm && !g.ui.men && !g.ui.open && !e.metaKey && !e.ctrlKey) { snd.start(); if (!e.repeat) g.warm.show(!g.warm.on); return; } if (g.yd && !g.ui.men && g.yd.key(k, e)) { snd.start(); return; } if ([' ', 'tab', 'arrowup', 'arrowdown'].includes(k)) e.preventDefault(); snd.start(); if (e.repeat) return; g.keys.add(e.code); if (g.ui.key(k, e)) return; keys(k); });
+addEventListener('keydown', e => { if (typing(e)) return; const k = e.key.toLowerCase(); if (k === 'b' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); snd.start(); if (!e.repeat) g.report.open(); return; } if (g.report.typing) { snd.start(); g.report.key(e); return; } if (k === 'f3') { e.preventDefault(); if (!e.repeat) g.debug.toggle(); return; } if (g.quick && !g.ui.men && g.quick.key(k, e)) { snd.start(); return; } if (k === 'v' && (g.yd || e.shiftKey) && g.table && !g.ui.men && !g.ui.open && !(g.yd && g.yd.typing) && !e.metaKey && !e.ctrlKey) { snd.start(); if (!e.repeat) g.table.show(!g.table.on); return; } if (k === 'y' && g.warm && !(g.yd && g.yd.typing) && !g.ui.men && !g.ui.open && !e.metaKey && !e.ctrlKey) { snd.start(); if (!e.repeat) g.warm.show(!g.warm.on); return; } if (g.yd && !g.ui.men && g.yd.key(k, e)) { snd.start(); return; } if ([' ', 'tab', 'arrowup', 'arrowdown'].includes(k)) e.preventDefault(); snd.start(); if (e.repeat) return; g.keys.add(e.code); if (g.ui.key(k, e)) return; keys(k); });
 addEventListener('paste', e => { if (g.report && g.report.typing) g.report.paste(e.clipboardData.getData('text')); });
 addEventListener('keyup', e => g.keys.delete(e.code)); addEventListener('blur', () => { g.keys.clear(); g.down = 0; });
 const gl = document.getElementById('gl'); gl.addEventListener('contextmenu', e => e.preventDefault());
@@ -315,7 +316,7 @@ function frame(now) {
       g.lag = (g.lag || 0) + ((acc >= DT ? 1 : 0) - (g.lag || 0)) * 0.05; }
     if (g.yd) g.yd.frame(); if (g.quick) g.quick.frame(); if (g.warm) g.warm.frame(); Wt.begin('instances'); draw(going ? Math.min(acc / DT, spent / (cost * 1.05), 1) : clamp(acc / DT, 0, 1), dt); Wt.end('instances'); Wt.begin('console'); overlay(); Wt.end('console'); const me = g.me(); hum(me, dt); }
   if (g.shoot) { const f = g.shoot; g.shoot = null; f(gfx.r.domElement); }
-  if ((uiT -= dt) <= 0) { uiT = 0.1; g.ui.tick(); if (g.yd) g.yd.tick(); if (g.quick) g.quick.tick(); if (g.warm) g.warm.tick(); g.command.tick(); if (window.__watch && window.__watch.pend && g.time - (g.sentT || -30) > 30) { g.sentT = g.time; g.report.flush(); } g.debug.tick(); g.report.tick(); } const js = performance.now() - t0; { const i = gfx.r.info, c = Wt.cnt; c.ships = g.W ? g.W.ships.length : 0; c.chunks = g.W ? g.W.c.n : 0; c.shots = g.W ? g.W.shots.length : 0; c.calls = i.render.calls; c.tris = i.render.triangles; c.programs = i.programs ? i.programs.length : 0; Wt.frame(raw / 1000); } g.debug.frame(raw, js); g.js += (js - g.js) * 0.05;
+  if ((uiT -= dt) <= 0) { uiT = 0.1; g.ui.tick(); if (g.yd) g.yd.tick(); if (g.quick) g.quick.tick(); if (g.warm) g.warm.tick(); g.command.tick(); g.table.tick(); if (window.__watch && window.__watch.pend && g.time - (g.sentT || -30) > 30) { g.sentT = g.time; g.report.flush(); } g.debug.tick(); g.report.tick(); } const js = performance.now() - t0; { const i = gfx.r.info, c = Wt.cnt; c.ships = g.W ? g.W.ships.length : 0; c.chunks = g.W ? g.W.c.n : 0; c.shots = g.W ? g.W.shots.length : 0; c.calls = i.render.calls; c.tris = i.render.triangles; c.programs = i.programs ? i.programs.length : 0; Wt.frame(raw / 1000); } g.debug.frame(raw, js); g.js += (js - g.js) * 0.05;
   // when the machine cannot keep up, draw fewer pixels before dropping frames
   if (!q.has('dpr')) { slow += (raw > 21 ? 1 : -0.35); slow = clamp(slow, -260, 50); if (slow >= 50 && gfx.scale > 0.5) { gfx.scale = Math.max(0.5, gfx.scale - 0.15); gfx.resize(); slow = 0; } else if (slow <= -260 && gfx.scale < 1) { gfx.scale = Math.min(1, gfx.scale + 0.1); gfx.resize(); slow = 0; } }
   if (!g.net && !g.noSave && g.time - (g.savedAt || 0) > 90 && me0()) { g.savedAt = g.time; (window.requestIdleCallback || setTimeout)(g.save); }
