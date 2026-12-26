@@ -1,0 +1,14 @@
+name: duel
+on: { push: { branches: ['trial-duel'] } }
+permissions: { contents: read }
+jobs:
+  orders:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy: { fail-fast: false, matrix: { from: [301, 309, 317, 325, 333, 341, 349, 357, 365, 373, 381, 389, 397, 405, 413, 421] } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - run: npm ci --ignore-scripts
+      - run: node tools/lab/duel.mjs 6 90 8 mark ${{ matrix.from }}
