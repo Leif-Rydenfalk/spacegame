@@ -20,6 +20,7 @@ export function standoff(S, E) { const a = fire(S), b = fire(E), near = Math.flo
 const able = s => s.m && !s.dead && !s.debris && !s.slip && !s.fixed && !s.nav && (s.role === 'raider' || s.role === 'hive' || s.role === 'escort' && !(s.order && (s.order.form || s.order.k === 'hold')));
 // W.dumb: sides that fight without a commander, only for tools/lab/duel.mjs
 export function command(W) {
+  if (W.war) { W.war.d = undefined; W.war.n = 0; }
   for (const s of W.ships) if (able(s)) shape(s);     // how whole a ship is, is measured from its best day, not from the first shot
   const teams = new Map(); for (const s of W.ships) if (able(s) && !(W.dumb && W.dumb.has(s.team))) teams.has(s.team) ? teams.get(s.team).push(s) : teams.set(s.team, [s]);
   for (const [team, all] of teams) {
@@ -42,7 +43,7 @@ function orders(W, team, S, E) {
   if (!run && out === S.length) for (const s of S) if (F.get(s.id).guns && !will(s).back) s.bk = false;                       // nobody left to hide behind
   const line = S.filter(s => !s.bk), [cx, cy] = mid(line.length ? line : S), dx = cx - ex, dy = cy - ey, face = Math.atan2(dy, dx);
   // everybody on as few targets as it takes: near, dangerous and already hurt first. Whoever has a target keeps it unless another is clearly better
-  const got = new Map(), far = team === HUMAN && W.war && PLANS[W.war.k].far ? standoff(line, E) : 0; if (team === HUMAN && W.war) W.war.d = far;
+  const got = new Map(), far = team === HUMAN && W.war && PLANS[W.war.k].far ? standoff(line, E) : 0; if (team === HUMAN && W.war && line.length > W.war.n) { W.war.n = line.length; W.war.d = far; } /* the table shows what the largest group does */
   const avg = S.reduce((v, s) => v + F.get(s.id).guns, 0) / S.length, hpE = E.reduce((v, e) => v + F.get(e.id).hp, 0) / E.length, room = e => Math.max(2, Math.ceil(line.length / E.length * 1.6 * Math.sqrt(F.get(e.id).hp / Math.max(1, hpE)))) * Math.max(1, avg);
   line.sort((a, b) => Math.hypot(a.x - ex, a.y - ey) - Math.hypot(b.x - ex, b.y - ey));
   for (const s of line) {
