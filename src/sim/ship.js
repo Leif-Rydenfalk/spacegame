@@ -23,7 +23,7 @@ export const pressure = a => (a.n2 + a.o2 + a.co2 + a.h2 + a.ar + a.smoke) * RG 
 export const pO2 = a => a.o2 * RG * 295 / a.V, pCO2 = a => a.co2 * RG * 295 / a.V;
 export const tankMPa = b => { const h = DEF[b.t].tank === 0; return b.q / (8 * (b.k0 || b.k)) / (h ? 0.002016 : 0.032) * RG * (h ? 60 : 150) / 1e6; };
 
-let made = 0;
+let made = 0; export const recount = () => { pid = 1; made = 0; };     // parts are numbered through the whole process, and the numbers steer the dice. A test that plays the same fight twice starts the count again
 export function makeShip(id, blocks, o = {}) {
   const s = { id, team: 0, owner: '', name: 'ship', role: '', x: 0, y: 0, vx: 0, vy: 0, a: 0, w: 0, blocks: blocks.map(block), design: blocks.map(b => [b[0], b[1], b[2] || 0, b[3] || 0]), cmd: { fx: 0, fy: 0, aim: null, assist: true, fire: 0, tx: 0, ty: 0 },
     stock: new Float64Array(RES.length), charge: 0, T: 320, ver: 0, seed: (made++ * 0.618) % 1, crew: 0, crewHp: 1, fixed: false, dead: false, com: null, ext: null, ...o };
