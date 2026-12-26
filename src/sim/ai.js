@@ -5,6 +5,7 @@ import { fill } from './rock.js';
 import { fuel } from './ship.js';
 import { knows } from './signal.js';
 import { cruise, drive, pilot } from './flight.js';
+import { planOf } from './battle.js';
 const HUMAN = 1, HIVE = 2, RAIDER = 3;
 const foes = (a, b) => a !== b && a && b;
 // fly to a point and arrive with a velocity. The speed is what the drive can still take off in the distance that is left
@@ -48,8 +49,10 @@ function hauler(w, s, dt) {
 export function near(w, s, range, x = s.x, y = s.y, test) { let b = null, bd = range; for (const o of w.ships) { if (!o.m || o.dead || o.debris || !foes(o.team, s.team) || (test && !test(o))) continue; const d = Math.hypot(o.x - x, o.y - y) - o.rad; if (d < bd && (d < 700 || s.team === HIVE || !s.home && s.team !== HUMAN || knows(w, s, o))) { bd = d; b = o; } } return b; }
 const clear = (w, s, t) => { const dx = t.x - s.x, dy = t.y - s.y, d = Math.hypot(dx, dy) || 1; for (const o of w.ships) { if (o === s || o.team !== s.team || !o.m || o.debris) continue; const al = ((o.x - s.x) * dx + (o.y - s.y) * dy) / d; if (al > 0 && al < d && Math.abs((o.x - s.x) * dy - (o.y - s.y) * dx) / d < o.rad * 0.8) return false; } return true; };
 function fight(w, s, t) {
+  // what the fleet wants from this ship comes first: another target, a place on the flank, or out of the line
+  const bp = planOf(w, s); if (bp) { const q = w.byId.get(bp.t); if (q && q.m && !q.dead && !q.debris) t = q; if (bp.back) { arms(s); const c = s.cmd, x = near(w, s, s.reach * 0.75) || t, d = Math.hypot(x.x - s.x, x.y - s.y); go(w, s, bp.x, bp.y, 0, 0, 40); c.tgt = x.id; c.tx = x.x; c.ty = x.y; c.fire = d < s.reach * 0.75 && clear(w, s, x) ? 1 | (d > 250 ? 4 : 0) : 0; return; } }
   const c = s.cmd, dx = t.x - s.x, dy = t.y - s.y, d = Math.hypot(dx, dy) || 1; arms(s);
-  const big = s.m / 3000, hold = s.team === HIVE ? (big < 14 ? 30 : 420) : clamp(s.reach * 0.3, 280, 1100) * (big < 30 ? 0.8 : 1), sg = s.id & 1 ? 1 : -1, orb = big < 30 ? 38 : 12, want = Math.max(hold, s.rad + t.rad + 12), a = Math.atan2(-dy, -dx) + sg * Math.min(0.6, 120 / want), lead = Math.min(5, d / 1100);
+  const big = s.m / 3000, hold = s.team === HIVE ? (big < 14 ? 30 : 420) : clamp(s.reach * 0.3, 280, 1100) * (big < 30 ? 0.8 : 1), sg = s.id & 1 ? 1 : -1, orb = big < 30 ? 38 : 12, want = Math.max(hold, s.rad + t.rad + 12), a = bp && bp.flank ? bp.face + bp.side * 1.9 + clamp(angDiff(Math.atan2(-dy, -dx), bp.face + bp.side * 1.9), -2, 2) * clamp(1 - want / d, 0, 1) : Math.atan2(-dy, -dx) + sg * Math.min(0.6, 120 / want), lead = Math.min(5, d / 1100);
   go(w, s, t.x + Math.cos(a) * want, t.y + Math.sin(a) * want, t.vx - Math.sin(a) * sg * orb, t.vy + Math.cos(a) * sg * orb, 6, Math.atan2(dy + (t.vy - s.vy) * lead, dx + (t.vx - s.vx) * lead));
   c.tgt = t.id; c.tx = t.x; c.ty = t.y; const ok = d < s.reach * 0.75 && clear(w, s, t); c.fire = ok ? 1 | (d > 250 ? 4 : 0) : 0; if (s.fixedGun && d < 3200 && big > 40) { c.aim = Math.atan2(dy + (t.vy - s.vy) * d / 3200, dx + (t.vx - s.vx) * d / 3200); }
 }

@@ -22,6 +22,7 @@ import { FAR, signals, reach, knows, LINKS } from '../src/sim/signal.js';
 import { census, cell, around, worlds, hill, HOME_AT } from '../src/sim/galaxy.js';
 import { radW } from '../src/sim/heat.js';
 import { BIT } from '../src/sim/lines.js';
+import { command, planOf } from '../src/sim/battle.js';
 const cpu = () => { const c = process.cpuUsage(); return (c.user + c.system) / 1000; };
 let bad = 0; const ok = (n, v, x = '') => { console.log((v ? 'ok   ' : 'FAIL ') + n + ' ' + x); if (!v) bad++; };
 const near = (a, b, e) => Math.abs(a - b) <= e * Math.max(1, Math.abs(a), Math.abs(b));
@@ -128,6 +129,17 @@ const hall = (id, rads, room = 'data_centre') => { const L = [rct('core', 0, 0, 
   ok('cut in two and welded up again, the heat kills nobody who could walk away', dead <= 2, `${dead} dead of heat, ${hot} rooms over 325 K, sub ${(() => { const z = w.yard.ship(); return z ? z.blocks.length + '/' + z.design.length : '-'; })()}`); }
 // a boulder wedged in the torn-off stern: pulled out, cut loose if the metal grips it, and the ship made whole
 { const w = new World({ seed: 7 }).begin('yard'); w.join('me', 'me'); for (let i = 0; i < 216; i++) { w.step(); w.ev.length = 0; } w.yard.scene('rock'); let t = 0, z = w.yard.ship(); while (t < 260 * 60 && !(t > 1200 && z.blocks.length === z.design.length)) { w.step(); w.ev.length = 0; t++; z = w.yard.ship(); } ok('a rock stuck in a hull is pulled out and the ship made whole', z.blocks.length === z.design.length, `${z.blocks.length} of ${z.design.length} parts after ${(t / 60).toFixed(0)} s`); }
+// the mind of a fleet: it knows what the sensors know, shares the enemies out, and takes the badly hurt out of the line
+{ const W = new World({ seed: 5 }).begin('empty'), put = (k, x, y, team) => W.spawn(k, x, y, 0, { team, role: 'escort', free: true, order: { k: 'guard' } }); const S = [0, 1, 2, 3].map(i => put('frigate', -900, i * 330, 1)), E = [0, 1, 2, 3].map(i => put('frigate', 900, i * 330, 3)); for (let i = 0; i < 4; i++) W.step(1 / 60);
+  W.tracks = W.tracks || {}; const see = (team, on) => { const M = new Map(); for (const o of [...S, ...E]) if (on && o.team !== team) M.set(o.id, { t: W.t, who: [...new Set([...S, ...E].map(s => s.net))], x: o.x, y: o.y, vx: 0, vy: 0 }); W.tracks[team] = M; };
+  see(1, false); see(3, false); command(W); ok('a fleet that sees nothing gets no orders', S.every(s => !planOf(W, s)));
+  see(1, true); command(W); const T = S.map(s => s.bp && s.bp.t); ok('everybody in the line gets an enemy, and not all the same', T.every(t => E.some(e => e.id === t)) && new Set(T).size > 1, T.join());
+  for (const b of S[1].blocks) b.hp *= 0.3; command(W); const b = planOf(W, S[1]); ok('a ship that is badly hurt falls back behind the line', b && b.back && Math.hypot(b.x - 900, b.y - 500) > Math.hypot(S[1].x - 900, S[1].y - 500) + 1000, b ? `${b.x | 0},${b.y | 0}` : ''); ok('the others stay', [0, 2, 3].every(i => !planOf(W, S[i]).back));
+  const said = () => W.ev.filter(e => JSON.stringify(e).includes('falling back')).length, n1 = said(); see(1, false); command(W); see(1, true); command(W); command(W); ok('it is said once, also when the enemy is out of sight for a moment', n1 === 1 && said() === 1, n1 + ' ' + said());
+  { const q = loadShip(JSON.parse(JSON.stringify(dumpShip(S[1])))); ok('a saved ship still knows that it is hurt', q.bk && q.told && Math.abs(q.bestM - S[1].bestM) < 1); }
+  S[1].order = { k: 'attack', t: E[3].id }; command(W); ok('told to attack, a hurt ship attacks, and that enemy', !planOf(W, S[1]).back && planOf(W, S[1]).t === E[3].id); S[1].order = { k: 'guard' };
+  for (const b of S[1].blocks) b.hp = b.mx; command(W); ok('and comes back when it is whole again', !planOf(W, S[1]).back);
+  ok('every warship is armed', ['fighter', 'frigate', 'cruiser', 'destroyer'].every(k => { const s = makeShip(1, DESIGNS[k].blocks, { team: 1, name: k }); return s.guns.filter(g => !['pdc', 'mine', 'drill'].includes(DEF[g.t].wpn)).length > 1; })); }
 if (process.argv[2] === 'unit') { console.log(bad ? bad + ' FAILED' : 'all passed'); process.exit(bad ? 1 : 0); }
 // a rock dug away to nothing must not poison what touches it
 { const w = new World({ seed: 5 }); w.begin(); const st = w.station, r = w.rocks[0]; r.m = 0; r.I = 0; r.x = st.x; r.y = st.y; w.contacts(); w.hit(w.ships[1], r, r.x, r.y, 1, 0, 1); w.blast(r.x, r.y, 1e7); ok('a rock with nothing left pushes nobody', w.ships.every(s => !s.m || Number.isFinite(s.x + s.y + s.vx + s.vy + s.w))); }

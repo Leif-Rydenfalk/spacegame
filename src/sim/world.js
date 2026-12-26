@@ -20,7 +20,7 @@ import { kinds, share as part } from './aboard.js';
 import { rays, dose } from './rays.js';
 import { works, build, serve, targetOf } from './works.js';
 import { Sys } from './sys.js';
-import { think } from './ai.js';
+import { think } from './ai.js'; import { command } from './battle.js';
 import { signals, reach, knows } from './signal.js';
 import { go as go_ } from './ai.js';
 import { boost, coast, engage, gravity, heavens, look, pace, pilot, rail, rebase, kinetic, binding, crater, C, WARPS } from './flight.js';
@@ -324,7 +324,7 @@ export class World {
     this.near_(); this.t += dt; this.tick++; this.busy = true; budget.n = 1; for (const s of this.ships) if (s.ph === undefined) s.ph = this.turns = ((this.turns || 0) + 1) % 5040; const k = this.tick, ev = this.ev; if (this.yard) this.yard.step(dt);
     for (const r of this.rocks) { r.px = r.x; r.py = r.y; r.pa = r.a; r.x += r.vx * dt; r.y += r.vy * dt; r.a += r.w * dt; }
     for (const s of this.ships) { s.px = s.x; s.py = s.y; s.pa = s.a; if (!s.m) continue; if (s.on) { const r = this.byId.get(s.on.rock); if (r && r.d) { const q = r.a + s.on.q; s.x = r.x + Math.cos(q) * s.on.d; s.y = r.y + Math.sin(q) * s.on.d; s.a = q + Math.PI / 2; s.vx = r.vx - r.w * (s.y - r.y); s.vy = r.vy + r.w * (s.x - r.x); s.w = 0; continue; } s.on = null; s.fixed = false; } if (!s.fixed && (s.x + this.ox) ** 2 + (s.y + this.oy) ** 2 > 1e12) { gravity(this, s.x, s.y, G2); s.vx += G2[0] * dt; s.vy += G2[1] * dt; } fly(s, dt); if (s.vx * s.vx + s.vy * s.vy > 4e4 && !this.replica) this.sweep(s, dt); if (k % 6 === 0) this.lock(s, dt * 6); if (s.massT || (k + s.id) % 30 === 0) mass(s); }
-    if (!this.replica) { this.stream(); for (const s of this.ships) if (s.m && !s.dead && s.role !== 'player' && !s.tame && (k + s.ph) % 6 === 3) think(this, s, dt * 6); }
+    if (!this.replica) { this.stream(); if (k % 60 === 7) command(this); for (const s of this.ships) if (s.m && !s.dead && s.role !== 'player' && !s.tame && (k + s.ph) % 6 === 3) think(this, s, dt * 6); }
     for (const s of this.ships) { if (s.m) this.guns(s, dt); if ((k + s.ph) % 30 === 0) s.tier = this.tier(s); const iv = STEP[s.tier || 0]; if ((k + s.ph) % iv === 0) { systems(s, dt * iv, ev); if (s.bangs) { const L = s.bangs; s.bangs = null; if (!this.replica) for (const [x, y, J] of L) { const w = worldOf(s, x, y, [0, 0]); this.blast(w[0], w[1], J); if (s.team === TEAM.human) this.say('hydrogen went off aboard ' + s.name, s.id); } } this.toll(s); } if (s.folk && s.rooms.length && !s.dead && (k + s.id * 7) % 60 === 0) { if (s.role === 'player' || (k + s.id * 7) % 240 === 0) rays(this, s); dose(s, dt * 60); } }
     this.stepShots(dt); this.stepChunks(dt); this.contacts();
     if (this.replica) { if (k % 30 === 7) signals(this); ev.length = 0; this.sys.step(dt); this.busy = false; if (this.tree) this.tree.t = -1; return; }
