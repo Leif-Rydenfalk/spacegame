@@ -21,6 +21,8 @@ export const clone = (b, f) => { const c = { ...b, i: pid++, nb: [], ex: b.ex, b
 export const keepOf = (b, f) => { if (b.q !== undefined) b.q *= f; if (b.rack) b.rack *= f; if (b.air) for (const k in b.air) b.air[k] *= f; };
 export const pressure = a => (a.n2 + a.o2 + a.co2 + a.h2 + a.ar + a.smoke) * RG * 295 / a.V;   // Pa
 export const pO2 = a => a.o2 * RG * 295 / a.V, pCO2 = a => a.co2 * RG * 295 / a.V;
+// what a torn tank lets go at once, joule: the gas over the cold liquid, a twentieth of the tank at five atmospheres. Alone in a vacuum there is nothing for it to burn with
+export const cushion = (tank, kg) => 0.05 * kg / (tank === 0 ? 71 : 1141) * 5e5 / 0.4;
 export const tankMPa = b => { const h = DEF[b.t].tank === 0; return b.q / (8 * (b.k0 || b.k)) / (h ? 0.002016 : 0.032) * RG * (h ? 60 : 150) / 1e6; };
 
 let made = 0; export const recount = () => { pid = 1; made = 0; };     // parts are numbered through the whole process, and the numbers steer the dice. A test that plays the same fight twice starts the count again
