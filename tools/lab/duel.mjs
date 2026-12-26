@@ -1,7 +1,9 @@
-// two equal fleets, one led by sim/battle and one where every ship fights for itself; then the sides are swapped. node tools/lab/duel.mjs [ships a side] [seconds] [seeds] [none] [first seed]
+// two equal fleets, one led by sim/battle and one where every ship fights for itself; then the sides are swapped. node tools/lab/duel.mjs [ships a side] [seconds] [seeds] [none|both|plans] [first seed]
+// plans: both sides are led, and side 1 has each of the fleet orders in turn, on the same grounds
 import { World } from '../../src/sim/world.js'; import { shape } from '../../src/sim/battle.js';
 const [n, secs, seeds] = [+(process.argv[2] || 6), +(process.argv[3] || 90), +(process.argv[4] || 2)], K = ['frigate', 'fighter', 'cruiser', 'frigate', 'fighter', 'destroyer']; let led = 0, wild = 0, won = 0, lost = 0;
-const from = +(process.argv[6] || 1); for (let seed = from; seed < from + seeds; seed++) for (const mind of process.argv[5] === 'none' ? [0] : [1, 3]) {
+const from = +(process.argv[6] || 1), PL = process.argv[5] === 'plans' ? ['free', 'press', 'stand', 'pincer'] : null; if (PL) { const R = Object.fromEntries(PL.map(k => [k, [0, 0, 0]])); for (let seed = from; seed < from + seeds; seed++) for (const k of PL) { const [a, b, u] = plan(seed, k); R[k][0] += a > b; R[k][1] += a; R[k][2] += b; console.log(`seed ${seed} ${k.padEnd(7)}: ours ${(a * 100).toFixed(0)} % left, theirs ${(b * 100).toFixed(0)} %, ships ${u}`); } for (const k of PL) console.log(`TOTAL ${k.padEnd(7)}: won ${R[k][0]} of ${seeds}, hull left ours ${(R[k][1] / seeds * 100).toFixed(0)} %, theirs ${(R[k][2] / seeds * 100).toFixed(0)} %`); process.exit(0); }
+for (let seed = from; seed < from + seeds; seed++) for (const mind of process.argv[5] === 'none' ? [0] : [1, 3]) {
   const W = new World({ seed }).begin('yard-war'); for (const s of [...W.ships]) if (!s.fixed) { s.dead = true; s.debris = true; s.x += 5e5; } W.dumb = new Set([1, 3].filter(t => t !== mind)); W.station && (W.station.x += 4e4);
   const A = { 1: [], 3: [] }; for (const e of [1, 3]) for (let i = 0; i < n; i++) A[e].push(W.spawn(K[(i + seed) % K.length], (e === 1 ? -1 : 1) * 1500, (i - (n - 1) / 2) * 330, e === 1 ? 0 : Math.PI, { team: e, role: 'escort', free: true, order: { k: 'move', x: (e === 1 ? -1 : 1) * 1500, y: 0 } }));
   const at = {}; for (const e of [1, 3]) at[e] = A[e].reduce((v, s) => v + shape(s).hp, 0); const t0 = performance.now(); for (let i = 0; i < secs * 60; i++) { W.step(1 / 60); W.ev.length = 0; }
@@ -9,3 +11,9 @@ const from = +(process.argv[6] || 1); for (let seed = from; seed < from + seeds;
   console.log(`seed ${seed}, led side ${mind}: led ${(q[mind] * 100).toFixed(0)} % left (${up[mind]} ships/armed), alone ${(q[o] * 100).toFixed(0)} % (${up[o]}), ${((performance.now() - t0) / 1000).toFixed(0)} s`);
 }
 console.log(`led fleets won ${won} of ${won + lost}; hull left: led ${(led / (won + lost) * 100).toFixed(0)} %, alone ${(wild / (won + lost) * 100).toFixed(0)} %`);
+function plan(seed, k) {
+  const W = new World({ seed }).begin('yard-war'); for (const s of [...W.ships]) if (!s.fixed) { s.dead = true; s.debris = true; s.x += 5e5; } W.station && (W.station.x += 4e4); const A = { 1: [], 3: [] }, up = [];
+  for (const e of [1, 3]) for (let i = 0; i < n; i++) A[e].push(W.spawn(K[(i + seed) % K.length], (e === 1 ? -1 : 1) * 1500, (i - (n - 1) / 2) * 330, e === 1 ? 0 : Math.PI, { team: e, role: 'escort', free: true, order: { k: 'move', x: (e === 1 ? -1 : 1) * 1500, y: 0 } }));
+  const at = {}; for (const e of [1, 3]) at[e] = A[e].reduce((v, s) => v + shape(s).hp, 0); W.war = { k, t: 0, by: 0 }; for (let i = 0; i < secs * 60; i++) { W.step(1 / 60); W.ev.length = 0; }
+  return [...[1, 3].map(e => { const L = A[e].filter(s => s.m && !s.dead && !s.debris); up.push(L.length); return L.reduce((v, s) => v + shape(s).hp, 0) / at[e]; }), up.join(' to ')];
+}
