@@ -20,7 +20,7 @@ export function standoff(S, E) { const a = fire(S), b = fire(E), near = Math.flo
 const able = s => s.m && !s.dead && !s.debris && !s.slip && !s.fixed && !s.nav && (s.role === 'raider' || s.role === 'hive' || s.role === 'escort' && !(s.order && (s.order.form || s.order.k === 'hold')));
 // W.dumb: sides that fight without a commander, only for tools/lab/duel.mjs
 export function command(W) {
-  if (W.war) { W.war.d = undefined; W.war.n = 0; }
+  if (W.war) { W.war.d = undefined; W.war.n = 0; W.war.small = undefined; }
   for (const s of W.ships) if (able(s)) shape(s);     // how whole a ship is, is measured from its best day, not from the first shot
   const teams = new Map(); for (const s of W.ships) if (able(s) && !(W.dumb && W.dumb.has(s.team))) teams.has(s.team) ? teams.get(s.team).push(s) : teams.set(s.team, [s]);
   for (const [team, all] of teams) {
@@ -46,9 +46,12 @@ function orders(W, team, S, E) {
   const got = new Map(), far = team === HUMAN && W.war && PLANS[W.war.k].far ? standoff(line, E) : 0; if (team === HUMAN && W.war && line.length > W.war.n) { W.war.n = line.length; W.war.d = far; } /* the table shows what the largest group does */
   const avg = S.reduce((v, s) => v + F.get(s.id).guns, 0) / S.length, hpE = E.reduce((v, e) => v + F.get(e.id).hp, 0) / E.length, room = e => Math.max(2, Math.ceil(line.length / E.length * 1.6 * Math.sqrt(F.get(e.id).hp / Math.max(1, hpE)))) * Math.max(1, avg);
   line.sort((a, b) => Math.hypot(a.x - ex, a.y - ey) - Math.hypot(b.x - ex, b.y - ey));
+  // the admiral's target. A strong ship comes first for whoever is a match for it, with as many as it takes: that wins more than it costs. The whole fleet on a small one
+  // loses, the others fire in peace, so one light ship goes and the rest keep their own
+  const worth = mark && F.get(mark.id).hp >= hpE * 0.9, hunter = mark && !worth ? line.filter(s => !told(s) && hears(W, s) && F.get(s.id).guns).sort((a, b) => a.m - b.m)[0] : null; if (mark && line.length >= (W.war.n || 0)) W.war.small = !worth;
   for (const s of line) {
-    let b = told(s) || mark && hears(W, s) && mark || null, bs = 1e9; if (!b) for (const e of E) {
-      const f = F.get(e.id), d = Math.hypot(e.x - s.x, e.y - s.y), full = (got.get(e.id) || 0) / room(e), v = d / Math.max(500, s.reach || 1500) + 0.9 * clamp(f.whole, 0, 1) - 0.5 * Math.min(1, f.guns / 12) + (full >= 1 ? 1.5 * full : -0.35 * full) - (s.bp && s.bp.t === e.id ? 0.35 : 0) + (f.guns ? 0 : 0.8); if (v < bs) { bs = v; b = e; } }
+    const first = worth && hears(W, s) ? mark : null; let b = told(s) || s === hunter && mark || null, bs = 1e9; if (!b) for (const e of E) {
+      const f = F.get(e.id), d = Math.hypot(e.x - s.x, e.y - s.y), full = (got.get(e.id) || 0) / room(e), v = d / Math.max(500, s.reach || 1500) + 0.9 * clamp(f.whole, 0, 1) - 0.5 * Math.min(1, f.guns / 12) + (full >= 1 ? 1.5 * full : -0.35 * full) - (s.bp && s.bp.t === e.id ? 0.35 : 0) + (f.guns ? 0 : 0.8) - (e === first && full < 1 && F.get(e.id).hp > F.get(s.id).hp * 0.5 ? 2 : 0); if (v < bs) { bs = v; b = e; } }
     if (!b) { s.bp = null; continue; } got.set(b.id, (got.get(b.id) || 0) + F.get(s.id).guns); const light = s.m < 9e4, quick = s.jetF / s.m > 6 || light;
     s.bp = { t: b.id, at: W.t, back: false, side: s.bp && s.bp.side || (((s.x - cx) * -dy + (s.y - cy) * dx) >= 0 ? 1 : -1), flank: will(s).flank || quick && line.length > 2 && !(will(s).far && far), face, d: will(s).far ? far : 0 };
   }
