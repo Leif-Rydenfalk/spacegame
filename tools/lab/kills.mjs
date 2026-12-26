@@ -1,0 +1,12 @@
+// what kills a ship in a fight between fleets: node tools/lab/kills.mjs [ships a side] [seconds] [seeds]. For every ship: first hit, the moment it stops fighting, and the energy each weapon put into it
+import { World } from '../../src/sim/world.js'; import { shape } from '../../src/sim/battle.js'; import { DEF } from '../../src/sim/data.js';
+const [n, secs, seeds] = [+(process.argv[2] || 6), +(process.argv[3] || 45), +(process.argv[4] || 1)], K = ['frigate', 'fighter', 'cruiser', 'frigate', 'fighter', 'destroyer'], B = {};
+for (let seed = 1; seed <= seeds; seed++) {
+  const W = new World({ seed }).begin('yard-war'); for (const s of [...W.ships]) if (!s.fixed) { s.dead = true; s.debris = true; s.x += 5e5; } W.station && (W.station.x += 4e4); const A = [];
+  for (const e of [1, 3]) for (let i = 0; i < n; i++) { const k = K[(i + seed) % K.length], s = W.spawn(k, (e === 1 ? -1 : 1) * 1500, (i - (n - 1) / 2) * 330, e === 1 ? 0 : Math.PI, { team: e, role: 'escort', free: true, order: { k: 'move', x: (e === 1 ? -1 : 1) * 1500, y: 0 } }); A.push({ k, s, g0: s.guns.length, h0: shape(s).hp, first: null, out: null, why: '', by: {}, hits: 0 }); }
+  const M = new Map(A.map(a => [a.s, a])), hurt = W.hurt; W.hurt = function (s, b, e, own, x, y) { const a = M.get(s); if (a && a.out === null && e > 0) { a.first ??= W.t; a.hits++; const p = b && DEF[b.t] ? DEF[b.t].n : '?'; a.by[p] = (a.by[p] || 0) + e; } return hurt.apply(this, arguments); };
+  for (let i = 0; i < secs * 60; i++) { W.step(1 / 60); W.ev.length = 0; for (const a of A) if (a.out === null) { const s = a.s, why = s.dead || s.debris || !s.m ? 'broken up' : !s.guns.length ? 'no guns' : !s.blocks.some(b => DEF[b.t].core) && s.core === null ? 'no command' : ''; if (why) { a.out = W.t; a.why = why; } } }
+  for (const a of A) { const b = B[a.k] ||= []; b.push(a); }
+}
+const med = v => v.length ? v.sort((a, b) => a - b)[v.length >> 1].toFixed(1) : '-';
+for (const k in B) { const L = B[k], O = L.filter(a => a.out !== null), w = {}, p = {}; for (const a of O) { w[a.why] = (w[a.why] || 0) + 1; for (const q in a.by) p[q] = (p[q] || 0) + a.by[q]; } console.log(`${k.padEnd(10)} lost ${O.length} of ${L.length}, seconds from first hit to out: median ${med(O.map(a => a.out - a.first))}, hits ${med(O.map(a => a.hits))}, ${JSON.stringify(w)}; MJ into ${Object.entries(p).sort((a, b) => b[1] - a[1]).slice(0, 5).map(([q, e]) => `${q} ${e.toFixed(0)}`).join(', ')}`); }

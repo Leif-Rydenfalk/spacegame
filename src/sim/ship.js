@@ -29,6 +29,8 @@ export function makeShip(id, blocks, o = {}) {
     stock: new Float64Array(RES.length), charge: 0, T: 320, ver: 0, seed: (made++ * 0.618) % 1, crew: 0, crewHp: 1, fixed: false, dead: false, com: null, ext: null, ...o };
   rebuild(s); s.charge = s.store; s.crew = o.crew !== undefined ? o.crew : s.berths; return s;
 }
+// the machinery a ship can be fought from when its bridge is gone
+export const conn = b => DEF[b.t].gen > 20 && !(b.f < 0.5);
 const CELL = 2, ck = (x, y) => (x + 512) * 1024 + y + 512;
 export function rebuild(s) {
   s.byI = new Map(); s.map = new Map(); s.thr = []; s.jets = []; s.guns = []; s.tanks = [[], []]; s.rooms = []; s.mach = []; s.grabs = []; s.yards = []; s.gens = []; s.green = []; s.core = null; s.ver++;
@@ -36,6 +38,7 @@ export function rebuild(s) {
   for (const b of s.blocks) { s.byI.set(b.i, b); const d = DEF[b.t], k = b.k; if (d.gen) gen += d.gen * k; if (d.store) store += d.store * k; if (d.rad) rad += d.rad * k; if (d.wheel) wheel += d.wheel * k; if (d.hold) hold += d.hold * k; if (d.mag) mag += d.mag * k; if (d.life) life += d.life * k; if (d.crew) berths += d.crew * k;
     if (d.F) s.thr.push(b); if (d.rcs) s.jets.push(b); if (d.wpn) s.guns.push(b); if (d.tank !== undefined) s.tanks[d.tank].push(b); if (d.air) s.rooms.push(b); if (d.mach) s.mach.push(b); if (d.grab) s.grabs.push(b); if (d.yard) s.yards.push(b); if (d.gen) s.gens.push(b); if (d.grow || d.o2gen) s.green.push(b); if ((b.t === T.core || b.t === T.heart) && (!s.core || b.k > s.core.k)) s.core = b;
     let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9; for (let i = 0; i < b.p.length; i += 2) { x0 = Math.min(x0, b.p[i]); x1 = Math.max(x1, b.p[i]); y0 = Math.min(y0, b.p[i + 1]); y1 = Math.max(y1, b.p[i + 1]); } for (let x = Math.floor(x0 / CELL); x <= Math.floor(x1 / CELL); x++) for (let y = Math.floor(y0 / CELL); y <= Math.floor(y1 / CELL); y++) { const q = ck(x, y), L = s.map.get(q); if (L) L.push(b); else s.map.set(q, [b]); } }
+  if (s.core) s.aft = false; else if (s.aft) for (const b of s.gens) if (conn(b) && (!s.core || b.k > s.core.k)) s.core = b;     // the bridge is lost: orders are given from the largest reactor
   Object.assign(s, { gen, store: store + 40 + gen * 2, radA: rad + 60, wheel, hold, mag: mag + s.guns.reduce((a, b) => a + 400 * b.k, 0), life, berths: Math.min(s.people || 1e9, Math.max(berths > 0 ? 1 : 0, Math.round(berths))) });
   join(s.blocks); s.links = []; for (const b of s.rooms) for (const [n, l] of b.nb) if (DEF[n.t].air && b.i < n.i && l > 0.5) s.links.push([b, n]);
   fit(s); mass(s);
@@ -75,7 +78,7 @@ export function push(s, jx, jy, x, y) { if (s.fixed) return; s.vx += jx / s.m; s
 export function fly(s, dt) {
   const c = s.cmd, cs = Math.cos(s.a), sn = Math.sin(s.a); s.jl = [0, 0]; s.burn = 0;
   if (s.fixed) { s.vx = s.vy = 0; s.a += s.w * dt; return; }
-  const [h2, cap] = s.fq = fuel(s), org = s.core && s.core.t === T.heart, can = (h2 > 0 || org) && s.core && !s.dead, on = can && (s.charge > 0 || org);
+  const [h2, cap] = s.fq = fuel(s), org = s.core && s.core.t === T.heart, held = !(s.numb > 0 && (s.numb -= dt) > 0), can = held && (h2 > 0 || org) && s.core && !s.dead, on = can && (s.charge > 0 || org);
   let ax = 0, ay = 0, free = [1, 1];
   if (c.acc) { ax = cs * c.acc[0] + sn * c.acc[1]; ay = -sn * c.acc[0] + cs * c.acc[1]; }
   else { const rx = s.vx - (c.rvx || 0), ry = s.vy - (c.rvy || 0), lvx = cs * rx + sn * ry, lvy = -sn * rx + cs * ry; if (c.fx) { ax = c.fx * 1e4; free[0] = 0; } if (c.fy) { ay = c.fy * 1e4; free[1] = 0; }
@@ -85,7 +88,7 @@ export function fly(s, dt) {
   let Fx = 0, Fy = 0, Tq = 0, mdot = 0, ox = 0, top = 0; const wx = ax * s.m, wy = ay * s.m, W = Math.hypot(wx, wy), dead = 0.03 * s.m, main = on && W > (c.acc || !free[0] || !free[1] ? dead : Math.max(dead, s.jetF * 0.8));
   // heading: a rate that can still be stopped in the angle that is left, then a torque towards that rate
   let wT = 0; if (c.aim !== null && c.aim !== undefined) { const e = angDiff(c.aim, s.a), al = s.tq / s.I * 0.55; wT = Math.sign(e) * Math.min(s.wmax, Math.sqrt(2 * al * Math.abs(e)), Math.abs(e) * 5); } else if (c.rot) wT = c.rot * s.wmax;
-  const pw = s.charge > 0 || org ? 1 : 0.15, needT = !s.dead && s.core ? (wT - s.w) * s.I * 9 : 0;
+  const pw = s.charge > 0 || org ? 1 : 0.15, needT = held && !s.dead && s.core ? (wT - s.w) * s.I * 9 : 0;
   // drives point anywhere, so ask which mix of them comes closest to the push and the turn that is wanted. A few sweeps of
   // coordinate descent, started from the last answer, settle it in microseconds
   if (s.thr.length) {
@@ -95,7 +98,7 @@ export function fly(s, dt) {
   }
   s.top = top;
   if (on) { const jx = clamp(wx - Fx, -s.jetF, s.jetF), jy = clamp(wy - Fy, -s.jetF, s.jetF); if (Math.abs(jx) > dead * 0.3) { Fx += jx; mdot += Math.abs(jx) / (2500 * G0); s.jl[0] = jx / (s.jetF || 1); } if (Math.abs(jy) > dead * 0.3) { Fy += jy; mdot += Math.abs(jy) / (2500 * G0); s.jl[1] = jy / (s.jetF || 1); } }
-  if (!s.dead && s.core) Tq += clamp(needT - Tq, -s.tq * pw, s.tq * pw);
+  if (held && !s.dead && s.core) Tq += clamp(needT - Tq, -s.tq * pw, s.tq * pw);
   if (mdot > 0 && !org) { s.burn = mdot; draw(s.tanks[0], mdot * dt); if (ox > 0) { const got = draw(s.tanks[1], ox * dt), sh = 1 - got / (ox * dt); if (sh > 0.01) for (const b of s.thr) if (DEF[b.t].ox) { const f = b.F * b.lv * sh; Fx -= b.dx * f; Fy -= b.dy * f; } } }
   if (s.ext) { s.vx += s.ext[0] / s.m * dt; s.vy += s.ext[1] / s.m * dt; s.ext = null; }
   { const k = dt / (s.m * gamma(s.vx, s.vy)); boost(s, (cs * Fx - sn * Fy) * k, (sn * Fx + cs * Fy) * k); } s.w += Tq / s.I * dt; s.x += s.vx * dt; s.y += s.vy * dt; s.a += s.w * dt; s.acc = Math.hypot(Fx, Fy) / s.m;
@@ -149,8 +152,8 @@ export function islands(s) {
   for (const b0 of order) { if (seen.has(b0)) continue; const isl = [b0], q = [b0]; seen.add(b0); while (q.length) { const b = q.pop(); for (const [n] of b.nb) if (!seen.has(n)) { seen.add(n); isl.push(n); q.push(n); } } out.push(isl); }
   return out;
 }
-export const dumpShip = s => ({ id: s.id, pp: s.people, team: s.team, owner: s.owner, name: s.name, role: s.role, p: [s.x, s.y, s.vx, s.vy, s.a, s.w], l: dumpLat(s), b: s.blocks.map(b => [b.t, b.p, b.m, b.r0 ?? b.r, b.i, +b.hp.toFixed(2), b.q === undefined ? -1 : +b.q.toFixed(1), b.air ? dumpAir(b.air) : 0, partDump(b)]), folk: dumpFolk(s), goods: dumpGoods(s), d: s.design, k: dumpStock(s), c: +s.charge.toFixed(1), T: +s.T.toFixed(1), crew: s.crew, ch: +s.crewHp.toFixed(3), fixed: s.fixed, debris: s.debris, free: s.free, job: s.job, on: s.on, order: s.order, home: s.home, queue: s.queue, targets: s.targets, refit: s.refit, slip: s.slip, best: s.bestM ? [Math.round(s.bestM), s.bestG, s.bk ? 1 : 0, s.told ? 1 : 0] : undefined });
+export const dumpShip = s => ({ id: s.id, pp: s.people, team: s.team, owner: s.owner, name: s.name, role: s.role, p: [s.x, s.y, s.vx, s.vy, s.a, s.w], l: dumpLat(s), b: s.blocks.map(b => [b.t, b.p, b.m, b.r0 ?? b.r, b.i, +b.hp.toFixed(2), b.q === undefined ? -1 : +b.q.toFixed(1), b.air ? dumpAir(b.air) : 0, partDump(b)]), folk: dumpFolk(s), goods: dumpGoods(s), d: s.design, k: dumpStock(s), c: +s.charge.toFixed(1), T: +s.T.toFixed(1), crew: s.crew, ch: +s.crewHp.toFixed(3), fixed: s.fixed, debris: s.debris, free: s.free, job: s.job, on: s.on, order: s.order, home: s.home, queue: s.queue, targets: s.targets, refit: s.refit, slip: s.slip, aft: s.aft || undefined, numb: s.numb > 0 ? +s.numb.toFixed(2) : undefined, best: s.bestM ? [Math.round(s.bestM), s.bestG, s.bk ? 1 : 0, s.told ? 1 : 0] : undefined });
 export function loadShip(o) {
-  const s = makeShip(o.id, o.b.map(b => b.slice(0, 4)), { people: o.pp, team: o.team, owner: o.owner, name: o.name, role: o.role, fixed: o.fixed, crew: o.crew }); o.b.forEach((q, i) => { const b = s.blocks[i]; b.i = q[4]; pid = Math.max(pid, q[4] + 1); b.hp = q[5]; if (q[6] >= 0) b.q = q[6]; if (q[7]) loadAir(b.air, q[7]); partLoad(b, q[8]); }); loadGoods(s, o.goods); s.byI = new Map(s.blocks.map(b => [b.i, b]));
-  s.design = o.d; o.k.forEach((v, i) => { s.stock[i] = v; }); s.com = null; if (o.l) { loadLat(s, o.l); rebuild(s); } s.com = null; mass(s); [s.x, s.y, s.vx, s.vy, s.a, s.w] = o.p; s.charge = o.c; s.T = o.T; s.T0 = undefined; if (o.folk) loadFolk(s, o.folk); s.crewHp = o.ch; for (const k of ['debris', 'free', 'job', 'on', 'order', 'home', 'queue', 'targets', 'refit', 'slip']) if (o[k] !== undefined) s[k] = o[k]; if (!s.core) s.dead = true; if (o.best) { [s.bestM, s.bestG] = o.best; s.bk = !!o.best[2]; s.told = !!o.best[3]; } return s;
+  const s = makeShip(o.id, o.b.map(b => b.slice(0, 4)), { people: o.pp, team: o.team, owner: o.owner, name: o.name, role: o.role, fixed: o.fixed, crew: o.crew }); o.b.forEach((q, i) => { const b = s.blocks[i]; b.i = q[4]; pid = Math.max(pid, q[4] + 1); b.hp = q[5]; if (q[6] >= 0) b.q = q[6]; if (q[7]) loadAir(b.air, q[7]); partLoad(b, q[8]); }); s.aft = !!o.aft; s.numb = o.numb || 0; loadGoods(s, o.goods); s.byI = new Map(s.blocks.map(b => [b.i, b]));
+  s.design = o.d; o.k.forEach((v, i) => { s.stock[i] = v; }); s.com = null; if (o.l) { loadLat(s, o.l); rebuild(s); } else if (s.aft) rebuild(s); s.com = null; mass(s); [s.x, s.y, s.vx, s.vy, s.a, s.w] = o.p; s.charge = o.c; s.T = o.T; s.T0 = undefined; if (o.folk) loadFolk(s, o.folk); s.crewHp = o.ch; for (const k of ['debris', 'free', 'job', 'on', 'order', 'home', 'queue', 'targets', 'refit', 'slip']) if (o[k] !== undefined) s[k] = o[k]; if (!s.core || s.debris) s.dead = true; if (o.best) { [s.bestM, s.bestG] = o.best; s.bk = !!o.best[2]; s.told = !!o.best[3]; } return s;
 }
