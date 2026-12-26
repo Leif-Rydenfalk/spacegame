@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>spacegame — the deep</title>
+<link rel="icon" href="data:,">
+<style>
+html,body{margin:0;height:100%;background:#05060a;overflow:hidden;color:#9fb3bf;font:12px/1.6 ui-monospace,Menlo,Consolas,monospace}
+canvas{position:fixed;inset:0;width:100%;height:100%;display:block;cursor:grab}
+canvas.drag{cursor:grabbing}
+#hud{position:fixed;left:14px;top:14px;background:rgba(3,5,8,.82);border:1px solid rgba(159,179,191,.18);padding:9px 12px;min-width:250px;backdrop-filter:blur(3px)}
+#hud .t{font-size:11px;letter-spacing:.16em;text-transform:uppercase;color:#ffb347;margin-bottom:6px}
+#hud b{color:#dfe9ef;font-weight:400}
+#hud .k{color:#5e6f78}
+#keys{position:fixed;left:14px;bottom:12px;color:#6d808b}
+#keys b{color:#ffb347;font-weight:400}
+#scale{position:fixed;right:16px;bottom:16px;text-align:right;color:#8da0ab}
+#scale .bar{height:2px;background:#8da0ab;margin-top:4px}
+.err{position:fixed;inset:0;padding:24px;color:#ff7b6b;white-space:pre-wrap;background:#05060a;overflow:auto}
+</style>
+</head>
+<body>
+<canvas id="gl"></canvas>
+<div id="hud"><div class="t">the deep</div><div id="out">making the world…</div></div>
+<div id="keys"><b>drag</b> pan · <b>wheel</b> zoom, a cup on a table to five kilometres · <b>R</b> ride a flume · <b>F</b> follow / free · <b>S</b> another seed · <b>Esc</b> back to the ships</div>
+<div id="scale"><span id="sct">100 m</span><div class="bar" id="scb" style="width:120px"></div></div>
+<script type="module">
+import * as THREE from 'three';
+import { metal, toGeo, ROOM } from '3d-ui/metal.js';
+import { view } from '/src/belt/deep.js';
+
+const cv = document.getElementById('gl'), out = document.getElementById('out');
+try {
+  const r = new THREE.WebGLRenderer({ canvas: cv, antialias: true, powerPreference: 'high-performance' });
+  r.setPixelRatio(Math.min(devicePixelRatio || 1, 1.6)); r.shadowMap.enabled = true; r.shadowMap.type = THREE.PCFSoftShadowMap;
+  r.toneMapping = THREE.ACESFilmicToneMapping; r.toneMappingExposure = 1.25;
+  const scene = new THREE.Scene(); scene.background = new THREE.Color(0x05060a);
+
+  // the eye: the game's own, straight down the z axis through a very long lens, so walls stand upright and only shadows tell height
+  const LENS = 5, cam = new THREE.PerspectiveCamera(LENS, 1, 1, 1e5), eye = { x: 0, y: 0, mpp: 0.6 };
+  const aim = () => { const d = innerHeight * eye.mpp / (2 * Math.tan(LENS * Math.PI / 360)); cam.aspect = innerWidth / innerHeight; cam.near = Math.max(0.3, d * 0.35); cam.far = d * 1.6 + 2000; cam.position.set(eye.x, eye.y, d); cam.up.set(0, 1, 0); cam.lookAt(eye.x, eye.y, 0); cam.updateProjectionMatrix(); cam.updateMatrixWorld(); };
+
+  // one sun, low and warm, so every rib, mast and flume throws a long shadow across the floor; a cool fill for what it misses
+  const sun = new THREE.DirectionalLight(0xffe9cf, 2.6); sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048); sun.shadow.bias = -0.0006; sun.shadow.normalBias = 0.1;
+  scene.add(sun, sun.target, new THREE.HemisphereLight(0x8fa3b8, 0x2a2622, 0.55), new THREE.AmbientLight(0xffffff, 0.12));
+  { const e = new THREE.Scene(); e.background = new THREE.Color(0x0b0c10); const ball = (c, k, p, rr) => { const m = new THREE.Mesh(new THREE.SphereGeometry(rr, 20, 12), new THREE.MeshBasicMaterial({ color: new THREE.Color(c).multiplyScalar(k) })); m.position.set(...p); e.add(m); };
+    ball(0xfff0da, 22, [-5.3, 6, 6], 1.6); ball(0x59626e, 0.7, [7, -11, -4], 8); ball(0x4a4f58, 0.5, [-10, -2, 5], 5);
+    const pm = new THREE.PMREMGenerator(r); scene.environment = pm.fromScene(e, 0.03).texture; scene.environmentIntensity = 0.7; pm.dispose(); }
+
+  const SEEDPARAM = +(new URLSearchParams(location.search).get('seed') || 1);
+  let seed = SEEDPARAM, v = view(THREE, { seed, three3d: { toGeo, metal } });
+  scene.add(v.group); ROOM.uSky.value = 1;
+
+  const fit = () => { const d = innerHeight * eye.mpp / (2 * Math.tan(LENS * Math.PI / 360)), s = Math.max(60, innerWidth * eye.mpp * 0.8); sun.position.set(eye.x - s * 0.5, eye.y - s * 0.55, s * 0.75); sun.target.position.set(eye.x, eye.y, 0); sun.target.updateMatrixWorld();
+    const c = sun.shadow.camera; c.left = -s; c.right = s; c.top = s; c.bottom = -s; c.near = 1; c.far = s * 3; c.updateProjectionMatrix(); void d; };
+
+  // start where there is something to look at
+  { const w = v.world, h = w.chunk(0, 0).halls[0] || w.around(0, 0, 1200).halls[0]; if (h) { eye.x = h.x; eye.y = h.y; eye.mpp = Math.max(0.09, h.R * 2.4 / innerWidth); } }
+
+  let dirty = true, ride = null, rideT = 0, follow = true, last = performance.now();
+  const resize = () => { r.setSize(innerWidth, innerHeight, false); dirty = true; }; addEventListener('resize', resize); resize();
+
+  // ---- the hand on the world ------------------------------------------------------------------------------------------------
+  let down = null;
+  cv.addEventListener('pointerdown', e => { down = { x: e.clientX, y: e.clientY, ex: eye.x, ey: eye.y }; cv.classList.add('drag'); cv.setPointerCapture(e.pointerId); });
+  cv.addEventListener('pointermove', e => { if (!down) return; eye.x = down.ex - (e.clientX - down.x) * eye.mpp; eye.y = down.ey + (e.clientY - down.y) * eye.mpp; ride = null; dirty = true; });
+  cv.addEventListener('pointerup', e => { down = null; cv.classList.remove('drag'); cv.releasePointerCapture(e.pointerId); });
+  addEventListener('wheel', e => { e.preventDefault(); const k = Math.exp(e.deltaY * 0.0014), was = eye.mpp;
+    eye.mpp = Math.min(3.6, Math.max(0.0016, eye.mpp * k));                     // 1.6 mm a pixel to 3.6 m a pixel: a cup on a table, or five kilometres
+    const mx = e.clientX - innerWidth / 2, my = innerHeight / 2 - e.clientY; eye.x += mx * (was - eye.mpp); eye.y += my * (was - eye.mpp); dirty = true; }, { passive: false });
+  addEventListener('keydown', e => {
+    if (e.key === 'r' || e.key === 'R') { ride = ride ? null : v.ride(eye.x, eye.y); rideT = 0; if (ride) { eye.mpp = 0.035; follow = true; } }
+    else if (e.key === 'f' || e.key === 'F') follow = !follow;
+    else if (e.key === 's' || e.key === 'S') { scene.remove(v.group); v.dispose(); seed = (seed * 1664525 + 1013904223) % 2147483647; v = view(THREE, { seed, three3d: { toGeo, metal } }); scene.add(v.group); const h = v.world.chunk(0, 0).halls[0]; if (h) { eye.x = h.x; eye.y = h.y; } dirty = true; }
+  });
+
+  const fmt = m => m >= 1000 ? (m / 1000).toFixed(m >= 10000 ? 0 : 1) + ' km' : m >= 1 ? m.toFixed(m < 10 ? 1 : 0) + ' m' : (m * 100).toFixed(0) + ' cm';
+  const tick = () => {
+    const now = performance.now(), dt = Math.min(0.1, (now - last) / 1000); last = now;
+    if (ride) { rideT += dt; const p = ride(rideT); if (follow) { eye.x = p.x; eye.y = p.y; } dirty = true; }
+    // a view still being built keeps asking for the next slice: six milliseconds a frame, so the picture never stops moving
+    if (v.building) { v.tick(6); dirty = true; }
+    if (dirty) { aim(); fit(); const made = v.at(eye.x, eye.y, eye.mpp, innerWidth); dirty = v.building > 0;
+      const px = Math.pow(10, Math.round(Math.log10(eye.mpp * 150))), w = px / eye.mpp; document.getElementById('scb').style.width = Math.min(260, w) + 'px'; document.getElementById('sct').textContent = fmt(px);
+      const h = v.world.hallAt(eye.x, eye.y), p = ride ? ride(rideT) : null;
+      out.innerHTML = `<span class="k">at</span> <b>${eye.x.toFixed(0)}, ${eye.y.toFixed(0)}</b> <span class="k">·</span> <b>${fmt(eye.mpp * innerWidth)}</b> across<br>`
+        + `<span class="k">hall</span> <b>${h ? h.kind + ' ' + (2 * h.R).toFixed(0) + ' m, roof ' + h.roof.toFixed(0) + ' m' : '—'}</b><br>`
+        + `<span class="k">in view</span> <b>${v.halls ? v.halls.length : 0}</b> halls <span class="k">·</span> <b>${v.flumes ? v.flumes.length : 0}</b> flumes <span class="k">·</span> <b>${(v.flumes || []).reduce((t, s) => t + s.len, 0).toFixed(0)} m</b> of shell<br>`
+        + `<span class="k">mesh</span> <b>${(v.tris / 1000).toFixed(0)}k</b> triangles <span class="k">·</span> made in <b>${v.ms.toFixed(0)} ms</b>${v.building ? ' · building ' + (v.building * 100).toFixed(0) + '%' : ''} <span class="k">· detail ${v.lod}</span>`
+        + (p ? `<br><span class="k">riding</span> <b>${p.lift ? 'the lift' : p.v.toFixed(1) + ' m/s'}</b> <span class="k">at</span> <b>${p.z.toFixed(1)} m</b> <span class="k">·</span> ${(ride.list.reduce((t, s) => t + s.len, 0) / 1000).toFixed(2)} km run` : '');
+      void made; }
+    r.render(scene, cam); requestAnimationFrame(tick);
+  };
+  tick();
+  // the game opens this as its sandbox scene: import { view } from '/src/belt/deep.js' and add view(THREE, {seed}).group to a scene
+  window.deep = { view: v, THREE, scene, eye };
+} catch (e) { document.body.innerHTML = '<pre class="err">' + (e && e.stack || e) + '</pre>'; }
+</script>
+<script>addEventListener('keydown', e => { if (e.key === 'Escape') location.href = './?scn=yard'; });</script>
+</body>
+</html>

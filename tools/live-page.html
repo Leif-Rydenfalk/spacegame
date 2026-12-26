@@ -1,0 +1,9 @@
+<!doctype html>
+<!-- A test fixture, not a game page. It exists so tools/live-check.mjs can drive src/gpu/live.js with the game's
+     own geometry and its own three.js WebGL2 renderer, and photograph the result. The game builds its own scenes. -->
+<html lang="en">
+<head><meta charset="utf-8"><title>live fixture</title>
+<style>html,body{margin:0;height:100%;background:#05070c;overflow:hidden}canvas{display:block;width:100vw;height:100vh}
+#hud{position:fixed;left:10px;bottom:8px;font:12px ui-monospace,monospace;color:#9fb4cc;white-space:pre}</style></head>
+<body><div id="hud"></div><script type="module" src="./live-fixture.js"></script></body>
+</html>

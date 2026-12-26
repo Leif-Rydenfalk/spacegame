@@ -1,0 +1,2 @@
+// what guns do, whether the robots can still mend it, and who wins: one run
+for (const [f, a] of [['guns', []], ['yard', ['cut', '150']], ['fleets', ['30']]]) { console.log('== ' + f); const { spawnSync } = await import('node:child_process'); const r = spawnSync(process.execPath, [new URL(f + '.mjs', import.meta.url).pathname, ...a], { encoding: 'utf8' }); console.log(r.stdout + r.stderr.slice(0, 1500)); if (r.status) process.exit(r.status); }

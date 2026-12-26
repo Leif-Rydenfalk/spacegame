@@ -1,4 +1,29 @@
-# spacegame, demo 1 (round 7: fixes from play, and one matter compiler)
+# spacegame
+
+Ships, factories and wars in a solar system with real distances, drawn from straight above with three.js.
+Everything (ships, missiles, robots, furniture) is made of the same parts and obeys the same physics.
+
+```
+npm ci
+npm run dev        # http://localhost:5200          the game
+                   # http://localhost:5200/?scn=yard the proving ground
+npm test
+```
+
+**The game.** You start in your own ship beside a station. Mine asteroids, smelt, build parts, weld ships, lead a fleet.
+Light speed is the only speed limit.
+
+**The proving ground** has a scene for each thing worth trying: a frigate cut in two and welded together again, a collision at
+any speed, a rock against a hull, fire smothered with nitrogen, a nuclear blast, thirty ships against thirty, and *Rock to gun*:
+miners, a foundry and a shipyard that turn bare rock into a mounted cannon without help.
+Press PLAN to see what is being built, by whom, and when it will be done.
+
+What is simulated: hulls as springs that bend, tear and heat up; air room by room, with thrust from every leak; reactors, radiators and
+coolant; crews who eat, sleep and fight fires; robots that fly on their own nozzles and run out of gas; radio with light delay.
+
+The surface game this began as is still here and is described below.
+
+## spacegame, demo 1 (round 7: fixes from play, and one matter compiler)
 
 Round 7 is a small round: the eight fixes Leif asked for after playing round 6, and one rule about the world
 (`docs/ROUND7.md` sections 1 and 7; what is done and what is partial: `docs/ROUND7-STATUS.md`). Sections 2 to 6 of

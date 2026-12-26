@@ -1,0 +1,33 @@
+// belt/audio: everything you hear, made here from struck metal, air and noise. You hear the outside through your own hull, so far things
+// are dull and quiet, near ones ring. Loops (engine, jets, beams, reactor, wind of a breach) follow the ship; single sounds follow events.
+import { Sound, KIT } from '3d-ui/sound.js';
+// kind: [ [pitch Hz, how loud, seconds it rings], ... ], n: [loud, seconds, from Hz, to Hz]
+export const GAME = {
+  gun: { m: [[88, 0.9, 0.05], [212, 0.4, 0.03]], n: [0.8, 0.03, 4200, 500] }, pdc: { m: [[190, 0.5, 0.018]], n: [0.6, 0.012, 6000, 1500] }, rail: { m: [[52, 1, 0.22], [1240, 0.35, 0.10], [1876, 0.25, 0.13], [2790, 0.1, 0.08]], n: [0.8, 0.10, 9000, 200] }, missile: { m: [[70, 0.4, 0.2]], n: [0.8, 0.34, 2600, 500] }, spit: { m: [[130, 0.7, 0.06], [97, 0.6, 0.09]], n: [0.4, 0.05, 900, 240] },
+  hit: { m: [[318, 0.6, 0.09], [811, 0.35, 0.06], [1490, 0.2, 0.04]], n: [0.6, 0.02, 5200, 700] }, thunk: { m: [[96, 0.9, 0.06]], n: [0.6, 0.05, 1100, 200] }, dig: { m: [[64, 0.4, 0.05]], n: [0.8, 0.07, 1500, 260], many: [4, 0.045] }, crack: { m: [[47, 1, 0.24], [83, 0.6, 0.12]], n: [0.9, 0.10, 2100, 120], many: [3, 0.07] },
+  boom: { m: [[46, 1, 0.26], [71, 0.6, 0.18]], n: [0.9, 0.22, 1500, 80] }, blast: { m: [[29, 1, 0.5], [43, 0.8, 0.36], [67, 0.4, 0.2]], n: [1, 0.42, 1700, 45], again: [0.11, 0.6, 0.8] },
+  bump: { m: [[58, 1, 0.12], [143, 0.6, 0.10], [377, 0.2, 0.09]], n: [0.4, 0.05, 900, 150] }, groan: { m: [[73, 0.7, 0.32], [77.5, 0.7, 0.36], [181, 0.35, 0.2], [187, 0.3, 0.22]], n: [0.25, 0.2, 500, 140] }, tear: { m: [[610, 0.3, 0.05], [943, 0.25, 0.05], [1710, 0.15, 0.03]], n: [0.7, 0.03, 7000, 1800], many: [6, 0.028] }, split: { m: [[39, 1, 0.4], [118, 0.5, 0.26], [233, 0.4, 0.3], [241, 0.4, 0.3]], n: [0.9, 0.12, 2600, 160], many: [3, 0.10] },
+  vent: { m: [], n: [0.7, 0.16, 5200, 1500] }, got: { m: [[523, 0.3, 0.05], [1244, 0.12, 0.03]], n: [0.4, 0.02, 2600, 900] }, weld: { m: [[2960, 0.08, 0.02]], n: [0.7, 0.014, 11000, 4000], many: [8, 0.021] },
+  step: { m: [[118, 0.5, 0.022], [640, 0.10, 0.02]], n: [0.25, 0.012, 1800, 500] }, door: { m: [[210, 0.25, 0.05]], n: [0.45, 0.11, 2400, 700], again: [0.2, 0.8, 0.7] }, dock: { m: [[61, 1, 0.16], [172, 0.6, 0.14], [466, 0.25, 0.12]], n: [0.6, 0.05, 1600, 200], again: [0.24, 0.8, 1.1] }, undock: { m: [[92, 0.8, 0.10], [250, 0.4, 0.08]], n: [0.6, 0.2, 3000, 900] },
+  order: { m: [[988, 0.22, 0.05], [1318, 0.18, 0.06]], n: [0.3, 0.03, 3600, 1800], again: [0.07, 0.8, 1.26] }, radio: { m: [[1760, 0.10, 0.03]], n: [0.5, 0.05, 3400, 1500] }, lock: { m: [[1480, 0.25, 0.04]], again: [0.06, 1, 1.33] }, board: { m: [[164, 0.4, 0.09]], n: [0.5, 0.13, 2000, 500], again: [0.16, 0.7, 0.8] },
+  warn: { m: [[659, 0.4, 0.12], [880, 0.25, 0.12]], again: [0.17, 0.9, 0.84] }, siren: { m: [[392, 0.5, 0.3], [588, 0.3, 0.28]], again: [0.4, 1, 0.75] }, lost: { m: [[55, 1, 0.9], [82.4, 0.6, 0.7], [110, 0.4, 0.5]], n: [0.5, 0.5, 700, 60] }, shutter: { m: [[1900, 0.2, 0.012]], n: [0.6, 0.012, 8000, 3000], again: [0.05, 0.8, 0.8] }, send: { m: [[587, 0.2, 0.07], [880, 0.2, 0.1]], n: [0.3, 0.12, 1400, 5200] },
+};
+const GAP = { gun: 0.045, pdc: 0.03, dig: 0.11, crack: 0.2, tear: 0.12, vent: 0.14, got: 0.09, bump: 0.09, groan: 0.5, hit: 0.05, weld: 0.1, radio: 0.4, warn: 1.6, siren: 2.6, blast: 0.12, boom: 0.07 };
+class Ears extends Sound {
+  constructor() { super({ volume: localStorage.getItem('belt:mute') === '1' ? 0 : 0.5, kit: GAME }); this.at = {}; }
+  // sounds are baked by a worker, three takes each; one that is not ready yet is simply not heard
+  bake() { if (this.w || !this.ctx) return; const c = this.ctx; this.w = new Worker(new URL('./bake.js', import.meta.url), { type: 'module' }); this.w.onmessage = e => { const { name, d } = e.data, b = c.createBuffer(1, d.length, c.sampleRate); b.copyToChannel(d, 0); let L = this.bufs.get(name); if (!L) this.bufs.set(name, L = []); L.push(b); }; for (let i = 0; i < 3; i++) for (const n in this.kit) this.w.postMessage({ name: n, k: this.kit[n], rate: c.sampleRate, i }); }
+  take(n) { const L = this.bufs.get(n); return L ? L[Math.floor(Math.random() * L.length)] : null; }
+}
+export const ears = new Ears(); let L = null;
+export function start() {
+  if (!ears.start()) return; ears.bake(); if (L) return; const c = ears.ctx, noise = c.createBuffer(1, c.sampleRate * 3, c.sampleRate), d = noise.getChannelData(0); let b = 0; for (let i = 0; i < d.length; i++) { b = b * 0.97 + (Math.random() * 2 - 1) * 0.03; d[i] = b * 9; } for (let i = 0; i < 2000; i++) { const k = i / 2000; d[d.length - 2000 + i] = d[d.length - 2000 + i] * (1 - k) + d[i] * k; }
+  const loop = (type, f0, q) => { const s = c.createBufferSource(), f = c.createBiquadFilter(), g = c.createGain(); s.buffer = noise; s.loop = true; f.type = type; f.frequency.value = f0; f.Q.value = q; g.gain.value = 0; s.connect(f); f.connect(g); g.connect(ears.out); s.start(0, Math.random() * 2); return { f, g }; }, tone = (hz, type, cut) => { const g = c.createGain(), f = c.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = cut; g.gain.value = 0; const o = hz.map(h => { const q = c.createOscillator(); q.type = type; q.frequency.value = h; q.connect(f); q.start(); return q; }); f.connect(g); g.connect(ears.out); return { f, g, o }; };
+  L = { burn: loop('lowpass', 150, 0.6), roar: loop('bandpass', 520, 0.7), jets: loop('highpass', 2600, 0.5), air: loop('bandpass', 1900, 1.2), hum: tone([49, 73.5, 98.4], 'triangle', 210), cut: tone([74, 111.3, 148.9], 'sawtooth', 640), war: tone([221, 332, 447], 'sawtooth', 1500), room: loop('lowpass', 420, 0.4) };
+}
+export const on = () => ears.volume > 0;
+export function mute() { const v = on() ? 0 : 0.5; ears.setVolume(v); localStorage.setItem('belt:mute', v ? '0' : '1'); return !!v; }
+// what runs on and on. s: { burn, jets, cut, war, power, breach, inside } each 0 to 1
+export function loops(s) { if (!L) return; const t = ears.ctx.currentTime, G = (q, v, k = 0.08) => q.g.gain.setTargetAtTime(v, t, k); G(L.burn, s.burn * 0.55); L.burn.f.frequency.setTargetAtTime(105 + s.burn * 240, t, 0.12); G(L.roar, s.burn * s.burn * 0.16); G(L.jets, Math.min(0.12, s.jets * 0.12), 0.04); G(L.cut, s.cut ? 0.07 : 0, 0.05); L.cut.f.frequency.setTargetAtTime(520 + (s.bite ? 500 : 0) + Math.sin(t * 9) * 80, t, 0.05); G(L.war, s.war ? 0.05 : 0, 0.03); G(L.hum, 0.012 + s.power * 0.03 + (s.inside ? 0.03 : 0), 0.4); G(L.room, s.inside ? 0.12 : 0, 0.4); G(L.air, Math.min(0.3, s.breach * 0.3), 0.15); }
+export function hit(kind, vol = 1, pan = 0, rate = 1) { const c = ears.ctx; if (!c || vol < 0.02) return; const t = c.currentTime; if (t - (ears.at[kind] || -9) < (GAP[kind] || 0.04)) return; ears.at[kind] = t; ears.play(kind, Math.min(1.2, vol), pan, rate); }
+void KIT;

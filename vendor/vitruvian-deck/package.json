@@ -1,0 +1,17 @@
+{
+  "name": "vitruvian-deck",
+  "version": "0.1.0",
+  "type": "module",
+  "license": "Apache-2.0",
+  "description": "Vitruvian's rules for places seen from above: ships and stations with round rooms, curved walks and a hull grown round the life inside",
+  "main": "index.js",
+  "exports": {
+    ".": "./index.js",
+    "./books.js": "./books.js"
+  },
+  "files": [
+    "index.js",
+    "books.js",
+    "fabric.js"
+  ]
+}

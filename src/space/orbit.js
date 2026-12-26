@@ -1,7 +1,7 @@
 // orbital mechanics: Kepler elements <-> state vectors (elliptic and hyperbolic), the star system at real scale,
 // patched-conic sphere-of-influence switching. Positions are double-precision metres; 2-D, so an orbit also has a direction.
 import { STORY } from '../story.js';
-import { angDiff, TAU } from '../core.js';
+import { angDiff, TAU } from '../sim/util.js';
 export const AU = 1.495978707e11, G0 = 9.80665, MU_STAR = 1.32712440018e20;
 
 export function elFromState(rx, ry, vx, vy, mu, t) {

@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>spacegame planets colliding</title>
+<link rel="icon" href="data:,">
+<style>
+html,body{margin:0;height:100%;background:#010204;overflow:hidden;color:#9fb3bf;font:12px/1.65 ui-monospace,Menlo,Consolas,monospace}
+canvas{position:fixed;inset:0;width:100%;height:100%;display:block}
+#hud{position:fixed;inset:0;pointer-events:none}
+#panel{position:absolute;left:16px;top:16px;width:272px;background:rgba(1,2,4,.78);border:1px solid rgba(159,179,191,.16);padding:10px 12px;pointer-events:auto;backdrop-filter:blur(3px)}
+#panel .t{font-size:11px;letter-spacing:.16em;text-transform:uppercase;color:#ffb347;margin-bottom:8px}
+#panel .t2{font-size:10px;letter-spacing:.16em;text-transform:uppercase;color:#5e6f78;margin:10px 0 4px}
+#panel .row{padding:1px 4px;color:#8da0ab}
+#panel .row b{color:#ffb347;display:inline-block;width:52px}
+#panel .note{margin-top:10px;padding-top:8px;border-top:1px solid rgba(159,179,191,.14);color:#7f949f;font-size:11px}
+#readout{position:absolute;left:16px;bottom:14px;right:16px;background:linear-gradient(90deg,rgba(1,2,4,.85),rgba(1,2,4,0));padding:8px 12px;font-size:11.5px;color:#95a9b4}
+#readout b{color:#dfe9ef;font-weight:400}
+#readout .hi{color:#ffd9a0}
+#readout .dim{color:#4d5c64}
+.err{position:fixed;inset:0;color:#ff7b6b;white-space:pre-wrap;padding:24px;font-size:12px;background:#010204;z-index:9}
+</style>
+</head>
+<body>
+<canvas id="gl"></canvas>
+<div id="hud">
+  <div id="panel">
+    <div class="t">planets colliding</div>
+    <div class="row"><b>1</b> one world settling</div>
+    <div class="row"><b>2</b> Theia, 45&deg;</div>
+    <div class="row"><b>3</b> head on</div>
+    <div class="row"><b>4</b> hit and run</div>
+    <div class="row"><b>5</b> a moon falls in</div>
+    <div class="t2">view</div>
+    <div class="row"><b>space</b> pause</div>
+    <div class="row"><b>[ ]</b> time speed</div>
+    <div class="row"><b>x</b> cut open</div>
+    <div class="row"><b>c</b> inside / heat</div>
+    <div class="row"><b>v</b> face at the rim</div>
+    <div class="row"><b>e</b> exposure temperature</div>
+    <div class="row"><b>wheel</b> zoom</div>
+    <div class="row"><b>arrows</b> pan</div>
+    <div class="row"><b>r</b> reset</div>
+    <div class="t2">the same law, other scales</div>
+    <div class="row"><b>l</b> laser across a continent</div>
+    <div class="row"><b>z</b> orbit down to one small thing</div>
+    <div class="row"><b>esc</b> back to the ships</div>
+    <div class="note">Straight down onto the collision plane. The matter is MLS-MPM on the graphics card
+      (src/gpu/mpm.js) under the one table in src/matter/law.js; the surface, the sun, its shadow and the
+      blackbody colour of hot rock are built from the particle field, which is never drawn. <b>l</b> and <b>z</b>
+      run the same solver at other scales through src/matter/levels.js: the laser's power and every handover's
+      mass, momentum and energy error are printed to the console.</div>
+  </div>
+  <div id="readout">starting the graphics card&hellip;</div>
+</div>
+<script type="module" src="./src/planet/main.js"></script>
+<script>addEventListener('keydown', e => { if (e.key === 'Escape') location.href = './?scn=yard'; });</script>
+</body>
+</html>

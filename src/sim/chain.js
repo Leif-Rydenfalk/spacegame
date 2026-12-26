@@ -1,0 +1,52 @@
+// sim/chain: one gun, all the way from the rock. A frigate lies at the dock with an empty gun mount. The dock has nothing on its shelves. So the
+// mining ships cut ore, the foundry crushes, separates, smelts, alloys, rolls and machines it, and puts pieces together; a freighter flies them
+// over, robots carry them to the mount and weld them in, layer by layer. Nothing is given away on the way: what is not mined is not there.
+import { DEF, T, RES, RI, RECIPES, DESIGNS, UNIT } from './data.js';
+import { area } from './shape.js';
+import { GOODS, bill, goodsOf } from './goods.js';
+import { works, serve, demand } from './works.js';
+import { genRock } from './rock.js';
+import { worldOf, mass } from './ship.js';
+export const LOT = 42e3;      // kg of ore a mining ship brings home at a time: small lots, so that the works never waits long
+// the hall is fitted out for the job: a tool this gun does not need makes room for one it does. Barrels are bored on a rifling bench, not in a nut former
+const TOOLS = ['hot_rolling_mill', 'barrel_rifling_bench', 'shaft_lathe', 'bearing_press', 'gear_hobber', 'stator_winder', 'assembly_line', 'wafer_polisher', 'lithography_scanner', 'reflow_oven', 'chem', 'oxygen_converter', 'scrap_remelter', 'furnace', 'molten_salt_pot_line'];
+export function fitOut(D) { const B = D.blocks.map(b => [...b]), id = b => DEF[b[0]].id, free = B.filter(b => ['mill', 'fab', 'chem', 'chipfab', 'furnace'].includes(DEF[b[0]].mach) && (!TOOLS.includes(id(b)) || B.find(o => id(o) === id(b)) !== b)); for (const t of TOOLS) { if (B.some(b => id(b) === t) || T[t] === undefined) continue; let i = free.findIndex(b => DEF[b[0]].mach === DEF[T[t]].mach); if (i < 0) i = 0; if (!free[i]) break; free.splice(i, 1)[0][0] = T[t]; } return { ...D, blocks: B }; }
+export class Chain {
+  constructor(Y, gun = '127_mm_twin_mount') {
+    const W = this.W = Y.W, st = this.dock = W.station; this.Y = Y; this.t0 = W.t; this.kg = 0; this.said = {}; this.trips = 0; this.tons = 0; const D = DESIGNS.frigate, guns = D.blocks.map((b, i) => [i, b]).filter(([, b]) => DEF[b[0]].wpn === 'gun' || DEF[b[0]].id === gun).sort((a, b) => area(b[1][1]) - area(a[1][1])), [k, old] = guns[0] || D.blocks.map((b, i) => [i, b]).find(([, b]) => DEF[b[0]].wpn);
+    const full = D.blocks.map(b => [...b]); full[k] = [T[gun] ?? old[0], old[1], 0, old[3] || 0]; const s = this.ship = Y.subject({ ...D, blocks: full.filter((_, i) => i !== k) }); s.design = full; s.want = null; this.gun = full[k]; this.name = DEF[full[k][0]].n;
+    st.stock.fill(0); goodsOf(st).fill(0); st.hush = true;     // the dock only welds here: every piece has to come from the foundry
+    const F = this.F = Y.put(fitOut(DESIGNS.factory), -620, st.y - 40, 0, { fixed: true, free: true, name: 'Foundry', role: 'station' }); F.stock.fill(0); F.goods = null; goodsOf(F); F.stock[RI.argon] = F.stock[RI.nitrogen] = 4000; F.targets = {}; for (const r of RES) F.targets[r.i] = 0; F.stock[RI.hydrogen] = 900e3; F.stock[RI.oxygen] = 4e6;     /* the depot the ships fly on */ F.lean = true; F.craft_ = 1.4; F.pace_ = 0.15; F.made = new Float64Array(RES.length); F.madeG = new Float64Array(GOODS.length); F.spent = new Float64Array(RES.length); F.charge = F.store; F.queue = []; F.open = [];
+    const B = this.bill = bill(this.gun[0], area(this.gun[1]) / UNIT, 0); this.want = B.reduce((a, z) => a + z[2], 0);
+    // what the whole gun takes, from the last piece back to the ore, if one starts with nothing
+    const need = B.map(([g, , kg]) => [g >= 0 ? GOODS[g].of : -1 - g, kg]); this.plan = demand({ stock: new Float64Array(RES.length), targets: F.targets, queue: [{ need: merge(need) }] });
+    const K = ['M', 'U', 'C', 'U', 'T', 'I', 'S']; K.forEach((q, i) => { const a = Math.PI * (0.62 + i * 0.125), r = 780 + (i % 3) * 190, o = W.addRock(genRock(W.id(), 40 + i * 7, 8, q, F.x + Math.cos(a) * r, F.y + Math.sin(a) * r)); o.w = 0.01 * (i % 2 ? 1 : -1); });
+    this.miners = [0, 1, 2, 3].map(i => { const a = Math.PI * (0.62 + i * 0.13), m = W.spawn('miner', F.x + Math.cos(a) * (F.rad + 90), F.y + Math.sin(a) * (F.rad + 90), a, { role: 'miner', free: true, name: 'Mule ' + (i + 1) }); m.base = F.id; m.slot = Math.PI * (0.62 + i * 0.13); m.lot = LOT; m.phase = 'out'; return m; });
+    this.van = W.spawn('prospector', F.x + F.rad + 70, F.y + 60, 0, { role: 'porter', free: true, name: 'Pack horse' }); this.van.base = F.id; this.van.slot = -0.35; this.van.leg = 'load'; this.van.freight = [];
+  }
+  say(k, m) { if (this.said[k]) return; this.said[k] = this.W.t; this.Y.say(m); }
+  // kg of every piece that is still missing at the mount and is not on its way
+  lack() { const z = this.site(), L = new Map(), G = goodsOf(this.dock); if (this.done) return L; this.bill.forEach(([g, , kg], i) => { const q = kg - (z ? z.got[i] + z.fly[i] : 0); if (q > 1e-6) L.set(g, (L.get(g) || 0) + q); }); for (const [g, q] of [...L]) { const have = (g >= 0 ? G[g] : this.dock.stock[-1 - g]) + this.van.freight.filter(f => f[0] === g).reduce((a, f) => a + f[1], 0); if (have >= q - 1e-6) L.delete(g); else L.set(g, q - have); } return L; }
+  site() { return this.ship.sites ? [...this.ship.sites.values()].find(z => z.d[0] === this.gun[0]) : null; }
+  step() {      // once a second
+    const W = this.W, F = this.F, st = this.dock, s = this.ship; if (!F.m || !s.m || this.off) return; const L = this.lack(), G = goodsOf(F), rows = [...L].map(([g, kg]) => [g, 1, kg]);
+    { const B = rows.filter(r => r[0] >= 0); F.open = B.length ? [{ bill: B, got: B.map(() => 0), fly: B.map(() => 0) }] : []; } F.queue = [{ need: merge(rows.map(([g, , kg]) => g >= 0 ? [GOODS[g].of, Math.max(0, kg - G[g])] : [-1 - g, kg])) }];
+    works(F, 1); F.near = 9000; const raw = F.rawShort = new Float64Array(7), under = this.miners.reduce((a, m) => { for (let k = 0; k < 7; k++) a[k] += m.stock[k]; return a; }, new Float64Array(7)); for (let k = 0; k < 7; k++) { const q = Math.max(0, (F.need ? F.need[k] : 0) - under[k]); /* a stone nobody has and nobody carries stops the whole works: it goes before all others */ raw[k] = q > 1 ? Math.min(1, 0.25 + q / 2e4) * (F.stock[k] + under[k] < 1500 && q > 500 ? 14 : 1) : 0; } const ore = F.need ? F.need.slice(0, 7).reduce((a, b) => a + b, 0) : 0;
+    for (const m of this.miners) { if (!m.m || m.dead) continue; if (ore < 50 && m.cargo < 200 && m.phase === 'out') { m.phase = 'home'; m.rest = true; } else if (ore > 400 && m.rest) { m.rest = false; m.phase = 'out'; } const near = Math.hypot(m.x - F.x, m.y - F.y) < F.rad + m.rad + 110 && Math.hypot(m.vx, m.vy) < 14; m.dock = near; if (near) { const c = m.cargo; for (const [k, i] of [[0, RI.hydrogen], [1, RI.oxygen]]) for (const b of m.tanks[k]) { const f = Math.min(b.cap - b.q, F.stock[i], 3000); if (f > 0) { b.q += f; F.stock[i] -= f; } } serve(F, m, 0.35, m.phase === 'home'); if (c > 2000 && m.phase === 'home' && !m.told) { m.told = true; this.trips++; this.tons += c; this.Y.say(`${m.name} unloads ${(c / 1e3).toFixed(0)} t of ore`); } } if (m.phase === 'out') m.told = false; }
+    // the freighter: takes what is ready when it is the whole rest, or a good load
+    const v = this.van, at = (q, d) => Math.hypot(v.x - q.x, v.y - q.y) < q.rad + v.rad + d && Math.hypot(v.vx, v.vy) < 12; if (v.m && !v.dead) { v.base = v.leg === 'load' ? F.id : st.id; const ready = [...L].filter(([g]) => g >= 0 && G[g] > 1e-6 || g < 0 && F.stock[-1 - g] > 1), kg = ready.reduce((a, [g, q]) => a + Math.min(q, g >= 0 ? G[g] : F.stock[-1 - g]), 0), all = rows.reduce((a, r) => a + r[2], 0);
+      if (v.leg === 'load' && at(F, 110) && kg > 0 && (kg > 9000 || kg > all * 0.995)) { for (const [g, q] of ready) { const f = Math.min(q, g >= 0 ? G[g] : F.stock[-1 - g]); if (g >= 0) G[g] -= f; else F.stock[-1 - g] -= f; v.freight.push([g, f]); } v.leg = 'bring'; const n = v.freight.reduce((a, [g, f]) => a + (g >= 0 ? Math.max(1, Math.round(f / GOODS[g].kg)) : 1), 0); this.Y.say(`${v.name} leaves the foundry with ${n} pieces, ${(kg / 1e3).toFixed(1)} t`); }
+      else if (v.leg === 'bring' && at(st, 120)) { const D = goodsOf(st); for (const [g, f] of v.freight) if (g >= 0) D[g] += f; else st.stock[-1 - g] += f; v.freight = []; v.leg = 'load'; this.Y.say('the pieces are at the dock, robots carry them to the mount'); }
+      serve(at(F, 110) ? F : st, v, 0, false); }
+    for (const r of RECIPES) if (F.made[r.main] > 5 && RES[r.main].stage > 0) this.say('r' + r.main, `first ${RES[r.main].label}`); for (let i = 0; i < GOODS.length; i++) if (F.madeG[i] >= GOODS[i].kg && /barrel|slewing|recoil|fire_control|turret/.test(GOODS[i].id)) this.say('g' + i, `first ${GOODS[i].id.replace(/_/g, ' ')} comes off the machine`);
+    if (!this.done && !this.site() && s.blocks.some(b => b.t === this.gun[0] && b.p.every((x, i) => Math.abs(x - this.gun[1][i]) < 0.02))) { this.done = W.t; this.Y.say(`the ${this.name} stands: ${((W.t - this.t0) / 60).toFixed(1)} minutes from the rock`); const r = W.rocks.filter(q => q.m > 0).sort((a, b) => Math.hypot(a.x - s.x, a.y - s.y) - Math.hypot(b.x - s.x, b.y - s.y))[0]; if (r) { this.aim = r.id; this.until = W.t + 14; for (const [i, kg] of [[RI.shell, 800], [RI.heavy, 3000]]) s.stock[i] += kg; mass(s); this.Y.say('and it fires its first rounds at a rock'); } }
+    mass(F);
+  }
+  tick() { if (this.aim && this.W.t < this.until) { const r = this.W.byId.get(this.aim), s = this.ship; if (r && s.m) { s.cmd.tx = r.x; s.cmd.ty = r.y; s.cmd.fire = 1; } } else if (this.aim) { this.ship.cmd.fire = 0; this.aim = 0; } }
+  // how far along each step is, 0 to 1, and how long the rest will take (seconds, low and high)
+  state() {
+    const F = this.F, z = this.site(), G = this.bill.reduce((a, [g, , kg]) => a + (g >= 0 ? Math.min(kg, F.madeG[g]) : 0), 0), P = this.plan; let ore = 0, got = 0; for (let k = 0; k < 7; k++) { ore += P[k]; got += Math.min(P[k], P[k] - Math.min(P[k], F.need ? F.need[k] : P[k])); } const el = this.W.t - this.t0 + 1e-3, f = this.done ? 1 : 0.45 * (ore ? got / ore : 0) + 0.35 * (G / this.want) + 0.2 * (z ? z.weld / z.kg : 0); this.f = Math.max(this.f || 0, f); const left = this.f > 0.02 ? el * (1 - this.f) / this.f : 600; return { ore: ore ? got / ore : 1, pieces: G / this.want, weld: this.done ? 1 : z ? z.weld / z.kg : 0, all: this.f, left: this.done ? 0 : left, lo: left * 0.7, hi: left * 1.5, el };
+  }
+}
+const merge = L => { const m = new Map(); for (const [i, kg] of L) m.set(i, (m.get(i) || 0) + kg); return [...m]; };
+void worldOf;

@@ -1,0 +1,21 @@
+[package]
+name = "nbody"
+version = "0.1.0"
+edition = "2021"
+description = "Symplectic n-body integrator for the spacegame star system"
+
+# rlib for the tests and the binary, cdylib for wasm32-unknown-unknown with a plain C ABI
+[lib]
+name = "nbody"
+crate-type = ["rlib", "cdylib"]
+
+[[bin]]
+name = "nbody"
+path = "src/main.rs"
+
+[dependencies]
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1

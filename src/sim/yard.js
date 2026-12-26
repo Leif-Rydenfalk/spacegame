@@ -1,0 +1,123 @@
+// sim/yard: the proving ground. A dock with robots, a ship to work on, and ways to hurt it. Nothing here is staged: the shot is a real shot
+// from a gun raft built of the same parts, the ship breaks where its metal gives, and the robots fetch the pieces, turn them to fit, push
+// them home and weld the seams.
+import { DEF, T, RES, RI, DESIGNS, design } from './data.js';
+import { area, seam as join } from './shape.js';
+import { makeShip, rebuild, worldOf, mass, plan } from './ship.js';
+import { graft, regrid, sum } from './lattice.js';
+import { weld, serve, PASSES } from './works.js';
+import { goodsOf, GOODS, tugs, forecast } from './goods.js';
+import { genRock } from './rock.js';
+import { obey } from './orders.js';
+import { Chain } from './chain.js';
+import { angDiff, clamp } from './util.js';
+export const SCENES = [
+  ['cut', 'CUT IN TWO', 'a siege rail goes through a frigate. The robots bring the halves together and weld them'],
+  ['armour', 'ARMOUR', 'the same guns on two ships: one bare, one in layers'], ['crash', 'COLLISION', 'two ships meet, at any speed'], ['rock', 'ASTEROID', 'four thousand tonnes of rock at 90 m/s'],
+  ['chain', 'ROCK TO GUN', 'one cannon, all the way: mine the ore, smelt, roll, machine, ship it over, weld it in'],
+  ['fire', 'FIRE ABOARD', 'three rooms burn: people get out, doors shut, nitrogen takes the oxygen away'], ['nuke', 'NUKE', 'one megaton at two hundred metres'], ['fleet', 'WELD A FLEET', 'three ships become one'], ['raise', 'FROM NOTHING', 'a ship is built piece by piece out of one sentence'], ['war', 'BATTLE', 'four against four'], ['fleets', 'TWO FLEETS', 'thirty ships against thirty, every part of every one of them real'],
+];
+export const ARMS = { cannon: ['127_mm_twin_mount', 6], artillery: ['155_mm_howitzer', 6], gatling: ['pdc', 5], laser: ['beam', 5], rail: ['siege_railgun', 3], missile: ['launcher', 4], torpedo: ['torpedo_tube', 5], nuke: ['nuclear_missile_cell', 2] };
+const sigOf = d => d[0] + ':' + Math.round((d[3] || 0) * 50) + ':' + d[1].map(v => Math.round(v * 20)).join(), at = (s, x, y) => worldOf(s, x, y, [0, 0]);
+// a torn piece has shifted and turned as a whole besides being bent. Take the whole-body part out of the bending and give it to the piece's
+// own position, so that only real dents are left and it fits where it came from
+export function settle(s) {
+  const L = s.lat; if (!L || !s.m) return; let m = 0, X = 0, Y = 0, U = 0, V = 0; for (let i = 0; i < L.n; i++) if (L.on[i]) { const q = L.m[i]; m += q; X += q * L.X[i]; Y += q * L.Y[i]; U += q * L.ux[i]; V += q * L.uy[i]; } if (!m) return; X /= m; Y /= m; U /= m; V /= m; let c = 0, t = 0; for (let i = 0; i < L.n; i++) if (L.on[i]) { const x = L.X[i] - X, y = L.Y[i] - Y, p = x + L.ux[i] - U, q = y + L.uy[i] - V; c += L.m[i] * (x * p + y * q); t += L.m[i] * (x * q - y * p); }
+  const a = Math.atan2(t, c), C = Math.cos(a), S = Math.sin(a), w = at(s, X + U, Y + V); for (let i = 0; i < L.n; i++) { const x = L.X[i] + L.ux[i] - X - U, y = L.Y[i] + L.uy[i] - Y - V; L.ux[i] = C * x + S * y + X - L.X[i]; L.uy[i] = -S * x + C * y + Y - L.Y[i]; const vx = L.vx[i]; L.vx[i] = C * vx + S * L.vy[i]; L.vy[i] = -S * vx + C * L.vy[i]; } L.ver++; sum(s); s.a += a; s.com = null; mass(s); const cs = Math.cos(s.a), sn = Math.sin(s.a), dx = X - s.com[0], dy = Y - s.com[1]; s.x = w[0] - (cs * dx - sn * dy); s.y = w[1] - (sn * dx + cs * dy);
+}
+export class Yard {
+  constructor(W) { this.W = W; this.sub = 0; this.rafts = {}; this.pace = 1; this.log = []; this.mend = true; this.hist = []; this.wait = []; this.seed = 11; this.arm = 'cannon'; }
+  say(m) { this.log.push([this.W.t, m]); if (this.log.length > 60) this.log.shift(); this.W.say(m); }
+  ship() { return this.W.byId.get(this.sub); }
+  begin(name = 'cut') {
+    const W = this.W; W.calm = 1e9; W.sectors.add('0,0'); const st = W.station = W.spawn(design({ seed: 4, trade: 'yard', crew: 12 }, 'dock', 'station'), 0, 0, 0, { fixed: true, role: 'station', free: true, name: 'Dock' }); st.x = 0; st.y = -st.rad - 95; st.w = 0; st.queue = []; st.tugN = 64; st.tugKg = 16000; this.fill(); this.scene(name); return W;
+  }
+  fill() { const st = this.W.station; if (!st) return; for (const r of RES) st.stock[r.i] = Math.max(st.stock[r.i], (r.target || 1e4) * 4); const a = goodsOf(st); for (const q of GOODS) a[q.i] = Math.max(a[q.i], q.keep * 6); mass(st); }
+  drop(id) { const W = this.W, s = W.byId.get(id); if (!s) return; s.m = 0; s.gone = true; s.dead = true; W.ships = W.ships.filter(q => q !== s); W.byId.delete(id); W.ev.push(['shx', id]); }
+  clear() { const W = this.W, keep = new Set([W.station.id, ...[...W.players.values()].map(p => p.ship)]); for (const s of [...W.ships]) if (!keep.has(s.id)) this.drop(s.id); for (const r of [...W.rocks]) { W.byId.delete(r.id); W.ev.push(['rx', r.id]); } W.rocks = []; for (const q of W.shots) W.ev.push(['sx', q.id]); W.shots.length = 0; while (W.c.n) W.dropChunk(W.c.n - 1); this.rafts = {}; this.wait = []; this.hist = []; this.sub = 0; W.station.open = []; if (W.station.hush) { W.station.hush = false; this.fill(); } this.chain = null; }
+  put(D, x, y, a = 0, o = {}) { const s = this.W.spawn(D, x, y, a, { exact: true, role: 'test', tame: true, ...o }); s.home_ = [s.x, s.y, s.a]; s.cmd.assist = false; s.fine = true; return s; }
+  subject(D) { const old = this.ship(); if (old) this.drop(old.id); const s = this.put(D, 0, 0); this.W.station.y = -this.W.station.rad - s.rad - 60; this.sub = s.id; this.hist = []; return s; }
+  scene(k) {
+    const W = this.W, D = DESIGNS; if (k === 'crash') { const V = [60, 200, 800, 5000, 20]; this.vc = this.now === 'crash' ? V[(V.indexOf(this.vc) + 1) % V.length] : 60; } this.clear(); this.now = k; this.mend = true; const later = (t, f) => this.wait.push([W.t + t, f]); if (k === 'cut') { this.subject(D.frigate); this.mend = false; later(2, () => this.fire('rail', -6, 0, 4)); later(9, () => { this.mend = true; this.say('the robots start'); }); }
+    else if (k === 'armour') { const a = this.subject(D.prospector), r = obey('add 10 armour', D.prospector.blocks), b = this.put({ ...D.prospector, name: 'armoured', blocks: r.err ? D.prospector.blocks : r.blocks }, 10, a.rad * 2 + 30); this.mend = false; later(2, () => this.fire('cannon', 0, 0)); later(9, () => this.fire('cannon', b.x, b.y)); }
+    else if (k === 'crash') { const a = this.subject(D.frigate), b = this.put(D.hauler, a.rad + 260, 14, Math.PI); this.mend = false; b.loose = true; const v = this.vc; if (v > 60) { b.x += Math.min(4 * v, 6000) - 240; b.px = b.x; } b.vx = -v; this.say(`the hauler comes in at ${v < 1000 ? v + ' m/s' : v / 1000 + ' km/s'}. Press again for another speed`); later(9, () => { this.mend = true; this.say('the robots start'); }); }
+    else if (k === 'rock') { const a = this.subject(D.frigate); this.mend = false; const r = W.addRock(genRock(W.id(), 31, 9, 'M', a.x - 14, a.y + a.rad + 330)); r.vy = -90; r.w = 0.3;     /* square into the flank */ later(10, () => { this.mend = true; this.say('the robots start'); }); }
+    else if (k === 'fire') { const a = this.subject(D.frigate); this.mend = false; a.stock[RI.nitrogen] = Math.max(a.stock[RI.nitrogen], 4000); later(3, () => { const R = a.rooms.filter(b => b.air && b !== a.core && b.k > 1), n = R.length; for (const i of [0.2, 0.5, 0.8]) { const b = R[Math.floor(n * i)]; if (b) { b.fire = 0.5; this.say(`fire in the ${DEF[b.t].n}`); } } }); later(75, () => { this.mend = true; this.say('the robots start'); }); }
+    else if (k === 'nuke') { const a = this.subject(D.frigate); this.mend = false; later(3, () => W.blast(-30, 200, 4.184e15)); later(16, () => { this.mend = true; this.say('the robots gather what is left'); }); }
+    else if (k === 'fleet') { this.subject(D.frigate); this.put(D.prospector, 20, 150, 0.4); this.put(D.fighter, -190, 40, -0.3); later(2, () => this.tell('weld them together on the left')); later(60, () => this.tell('weld them together')); }
+    else if (k === 'chain') this.chain = new Chain(this);
+    else if (k === 'raise') this.tell('build a war ship for 8 people with 2 cannons, 2 lasers and armour');
+    else if (k === 'war') { this.mend = false; for (let i = 0; i < 4; i++) { W.spawn(i < 2 ? 'frigate' : 'fighter', -200, -210 + i * 140, 0, { order: { k: 'guard' } }); W.spawn(i < 2 ? 'frigate' : 'fighter', 1500, -210 + i * 140, Math.PI, { team: 3, name: 'raider', role: 'raider', free: true }); } }
+    else if (k === 'fleets') { this.mend = false; const K = ['cruiser', 'frigate', 'fighter', 'frigate', 'lance', 'fighter'], n = 30; for (const e of [0, 1]) for (let i = 0; i < n; i++) { const row = Math.floor(i / 10), a = (i % 10 - 4.5) * 0.17, r = 1900 + row * 240, x = (e ? 1 : -1) * (r * Math.cos(a) - 900), y = r * Math.sin(a); const s = W.spawn(K[(i + row) % 6], x, y, e ? Math.PI : 0, e ? { team: 3, name: 'raider', role: 'raider', free: true } : { order: { k: 'guard' } }); if (!e && i === 4) this.sub = s.id; } }
+    if (k === 'war') { const s = W.ships.find(q => q.role === 'escort' && q.m); if (s) this.sub = s.id; }
+    // whoever plays starts every scene in a whole ship of their own, out of the line of fire
+    const safe = { war: [-1500, -900], fleets: [-3400, -1200], nuke: [-5200, -5200], crash: [-500, -700], rock: [-500, -700] }[k]; [...W.players.values()].forEach((p, i) => { this.drop(p.ship); const m = W.respawn(p); if (safe) { m.x = m.px = safe[0]; m.y = m.py = safe[1] - i * 90; m.vx = m.vy = 0; } });
+    const q = SCENES.find(z => z[0] === k); if (q) this.say(q[2]);
+  }
+  // ---- weapons: a raft made of parts carries each one ---------------------------------------------------------------------------------------
+  raft(k) {
+    const W = this.W, s0 = this.ship(); let r = W.byId.get(this.rafts[k]); if (r && !r.dead) return r; const id = ARMS[k][0], big = area(DEF[T[id]] ? [0, 0, 1, 0, 1, 1] : [0, 0, 1, 0, 1, 1]); void big; const w = T[id] ?? T.gun, B = 3.2, sq = (x, y, a, b) => [x, y, x + a, y, x + a, y + b, x, y + b];
+    const blocks = [[T.core, sq(-2, -B / 2, 2.4, B), 0, 0], [T.battery, sq(-5.4, -B / 2, 3.4, B), 0, 0], [T.reactor, sq(-10.4, -2.5, 5, 5), 0, 0], [T.magazine, sq(0.4, -B / 2, 2.6, B), 0, 0], [w, [3, -1.6, 5.4, -2, 7.4, -1.2, 7.8, 0, 7.4, 1.2, 5.4, 2, 3, 1.6], 0, 0], [T.radiator, sq(-10.4, 2.5, 5, 0.8), 0, 0], [T.radiator, sq(-10.4, -3.3, 5, 0.8), 0, 0]], n = Object.keys(this.rafts).length, far = (s0 ? s0.rad : 60) + (k === 'nuke' ? 900 : 260), ang = 0.9 + n * 0.09;
+    r = this.put({ name: k + ' raft', role: 'test', blocks }, Math.cos(ang) * far, Math.sin(ang) * far, ang + Math.PI, { team: 3, free: true, fixed: true, people: 2, name: k + ' raft' }); this.rafts[k] = r.id; return r;
+  }
+  fire(k, x, y, secs) { const r = this.raft(k), s = this.ship(); if (!r) return; r.cmd.tx = x; r.cmd.ty = y; r.cmd.tgt = k === 'missile' || k === 'torpedo' || k === 'nuke' ? s ? s.id : 0 : 0; r.until = this.W.t + (secs || ARMS[k][1]); this.say(`${DEF[T[ARMS[k][0]]].n} fires`); }
+  // ---- orders in words ---------------------------------------------------------------------------------------------------------------------
+  tell(text, o = {}) {
+    const W = this.W, t = text.toLowerCase(), s = this.ship(), sc = SCENES.find(q => t.includes(q[0]) && /scen/.test(t)); if (sc) return this.scene(sc[0]); if (/^\s*undo\b/.test(t)) { const h = this.hist.pop(); if (!h || !s) return this.say('nothing to undo'); s.design = h; s.want = null; return this.say('back to the plan before'); }
+    if (/\b(repair|mend|put it back|fix)\b/.test(t)) { this.mend = true; return this.say('the robots start'); } if (/^\s*(stop|hold|wait)\b/.test(t)) { this.mend = false; return this.say('the robots wait'); } for (const k in ARMS) if (new RegExp('\\b(fire|shoot)\\b.*' + (k === 'rail' ? 'rail' : k)).test(t)) return this.fire(k, s ? s.x : 0, s ? s.y : 0);
+    const other = this.W.ships.find(q => q !== s && q.role === 'test' && q.team === 1 && !q.debris && !q.tow && q.m), r = obey(text, s ? s.design : null, { seed: this.seed++, other: other ? other.design : null, near: o.near, at: o.at, to: o.to }); if (r.err) { this.say(r.err); return r; } for (const m of r.said) this.say(m); this.mend = true;
+    if (r.k === 'new') { const c = r.blocks.filter(b => b[0] === T.core).sort((a, b) => area(b[1]) - area(a[1]))[0]; const n = this.subject({ name: r.name, role: 'test', people: r.people, blocks: this.pace > 50 ? r.blocks : [c] }); n.design = r.blocks; n.want = null; let far = 0; for (const b of r.blocks) for (let i = 0; i < b[1].length; i += 2) far = Math.max(far, Math.hypot(b[1][i], b[1][i + 1])); W.station.y = -W.station.rad - far - 50; return r; }
+    this.hist.push(s.design); if (this.hist.length > 20) this.hist.shift(); if (r.k === 'join') this.recut(other, other.blocks, r.blocks.slice(s.design.length, s.design.length + other.design.length), other.design, s); else if (r.moved) { const from = new Map(r.moved.map(([d, m]) => [sigOf(d), m])), B = s.blocks.filter(b => from.has(sigOf(plan(b)))); if (B.length && B.length < s.blocks.length) this.lift(s, B, from); }
+    s.design = r.blocks; s.want = null; return r;
+  }
+  // a ship or a section gets the coordinates it will have in the new whole. Where it is in space does not change
+  recut(o, B, to, from, s) { const M = new Map(from.map((d, i) => [sigOf(d), to[i]])), n = makeShip(this.W.id(), B.map(b => M.get(sigOf(plan(b)))).filter(Boolean), { team: 1, name: o.name, role: 'test', tame: true, crew: 0 }); const c = o.blocks[0], z = n.blocks[0], p = at(o, c.x, c.y), a = o.a + (c.r0 ?? c.r) * 0, k = M.get(sigOf(plan(c)))[1], q = plan(c)[1], turn = Math.atan2(k[3] - k[1], k[2] - k[0]) - Math.atan2(q[3] - q[1], q[2] - q[0]); n.a = a - turn; const e = [z.x - n.com[0], z.y - n.com[1]], cs = Math.cos(n.a), sn = Math.sin(n.a); n.x = p[0] - (cs * e[0] - sn * e[1]); n.y = p[1] - (sn * e[0] + cs * e[1]); n.vx = o.vx; n.vy = o.vy; n.w = o.w; n.from = s.id; n.paint = s.paint || s.name; n.keep = true; n.dead = true; this.W.addShip(n); this.drop(o.id); return n; }
+  lift(s, B, from) { const S = new Set(B), fake = { name: 'section', blocks: B, com: s.com, x: s.x, y: s.y, a: s.a, vx: s.vx, vy: s.vy, w: s.w, id: -1 }; this.recut(fake, B, B.map(b => from.get(sigOf(plan(b)))), B.map(plan), s); s.blocks = s.blocks.filter(b => !S.has(b)); rebuild(s); regrid(s); this.W.ev.push(['ship', s.id]); this.say(`${B.length} parts cut loose`); }
+  // ---- robots carry the pieces home ---------------------------------------------------------------------------------------------------------
+  step(dt) {
+    const W = this.W, st = W.station; if (this.pace > 1 && st && st.m && !st.dead && (st.open || []).length) { const n = Math.min(10, this.pace) - 1, q = this.pace > 10 ? 3 : 1; for (let i = 0; i < n; i++) tugs(W, st, dt * q); } for (let i = 0; i < this.wait.length; i++) if (this.wait[i][0] <= W.t) { const [q] = this.wait.splice(i--, 1); q[1](); } if (this.chain) { this.chain.tick(); if (W.tick % 60 === 0) this.chain.step(); } for (const k in this.rafts) { const r = W.byId.get(this.rafts[k]); if (r) r.cmd.fire = W.t < (r.until || 0) ? 5 : 0; }
+    for (const s of W.ships) if (s.tame && !s.loose && !s.fixed && !s.from && s.home_ && s.m) { const h = s.home_, c = s.core ? 1 : 0.4; if (this.mend || s.id !== this.sub) this.push(s, h[0], h[1], h[2], 0, 0, dt, 7 * c, 40); }
+    if (this.now === 'fleets' || this.now === 'war') { const o = this.ship(); if (!o || o.dead || o.debris) { const n = W.ships.find(q => q.role === 'escort' && q.m && !q.dead && !q.debris); if (n) this.sub = n.id; } }
+    const s = this.ship(); if (s && s.news && s.news.length) { for (const m of s.news.splice(0).slice(-3)) this.say(m); } if (!s || !s.m || !this.mend || !st || st.dead) { this.free(); if (st) { st.seams = []; st.call = 0; } for (const o of W.ships) o.seams = null; if (s) s.square = false; return; } if (!s.square) { s.square = true; settle(s); } const L = W.ships.filter(o => o.from === s.id && o.m); let slot = 0; const robots = st.tugs || [];
+    const held = this.rocks(s, L, dt);
+    for (const o of L) {
+      if (o.m < 6e4 && !o.keep || o.blocks.length < 1) { o.scrap = (o.scrap || 0) + dt * this.pace; if (o.scrap > 6) { this.drop(o.id); W.ev.push(['weld', s.id, s.com[0], s.com[1]]); } continue; }
+      if (!o.square) { o.square = true; settle(o); } o.crew_ = o.crew_ || []; const want = clamp(Math.ceil(o.m / 1.2e5), 4, 10); while (o.crew_.length < want) { const u = robots.find(q => q.k === 'idle' || q.k === 'home'); if (!u) break; u.k = 'tow'; u.o = o.id; u.s = o.crew_.length; u.n = want; o.crew_.push(u); } const on = o.crew_.filter(u => u.on).length; o.tow = on > 0; slot++; if (on < Math.min(3, want)) continue; if (held.has(o.id)) { this.push(o, o.x, o.y, o.a, s.vx, s.vy, dt, 2); o.near_ = 1e9; o.press = 0; continue; }
+      const t = at(s, o.com[0], o.com[1]), da = Math.abs(angDiff(s.a, o.a)), ex = t[0] - o.x, ey = t[1] - o.y; let ux = o.com[0] - s.com[0], uy = o.com[1] - s.com[1]; const l = Math.hypot(ux, uy) || 1, c = Math.cos(s.a), n = Math.sin(s.a), X = (c * ux - n * uy) / l, Y = (n * ux + c * uy) / l, along = -(ex * X + ey * Y), off = Math.abs(ex * -Y + ey * X), gap = da > 0.02 || off > 0.6 ? Math.max(9, Math.min(30, along)) : 0;
+      const d1 = Math.hypot(ex, ey); if (d1 < (o.near_ ?? 1e9) - 0.25) { o.near_ = d1; o.press = 0; } if (!gap && d1 < 9 && !o.fit) { o.press = (o.press || 0) + dt; if (o.press > 3) { o.fit = s.id; this.say('torn edges are cut clean so the halves can meet'); for (let i = 0; i < 12; i++) { const b = o.blocks[(i * 7) % o.blocks.length]; const p = at(o, b.x, b.y); if (Math.hypot(p[0] - s.x, p[1] - s.y) < s.rad) W.ev.push(['weld', o.id, b.x, b.y]); } } } else if (gap && d1 > 12) { o.press = 0; o.fit = 0; o.near_ = 1e9; }
+      this.push(o, t[0] + X * gap, t[1] + Y * gap, s.a, s.vx, s.vy, dt, Math.min(5, on * 7e5 / o.m) * Math.sqrt(this.pace), gap ? 60 : 3.5); if (!gap && Math.hypot(ex, ey) < (o.seams ? 0.5 : 0.12) && da < (o.seams ? 0.03 : 0.006)) { if (this.seam(s, o, dt)) this.home(s, o); } else if (o.seams) o.seams = null;
+    }
+    void slot; const live = new Set(L.map(o => o.id)); st.call = L.some(o => o.m >= 6e4 || o.keep) ? s.id : 0; st.seams = (st.seams || []).filter(z => z.left > 0 && live.has(z.of) && W.byId.get(z.of).seams && W.byId.get(z.of).seams.includes(z));
+  }
+  // a rock that is stuck in a hull or lies where the halves have to meet: nothing fits until it is gone. The robots pull it out on the side where the
+  // least metal is in its way, slowly, and leave it well clear. Returns the hulls that must lie still meanwhile
+  rocks(s, L, dt) {
+    const W = this.W, held = new Set(), H = [s, ...L.filter(o => o.m >= 6e4 || o.keep)], bots = (W.station.tugs || []).filter(u => u.k === 'idle' || u.k === 'home' || u.k === 'tow').length; if (bots < 3) return held;
+    for (const r of W.rocks) { const far = Math.hypot(r.x - s.x, r.y - s.y); if (!r.m || r.m > 3e7) continue; let touch = 0;
+      for (const o of H) { if (Math.hypot(r.x - o.x, r.y - o.y) > o.rad + r.rad + 4) continue; for (const b of o.blocks) { const p = at(o, b.x, b.y); if (Math.hypot(p[0] - r.x, p[1] - r.y) < r.rad + (b.r || 5) * 0.8) { touch++; held.add(o.id); if (o !== s || !L.length) r.grip = o; break; } } }
+      const clear = s.rad + r.rad + 45; if (!touch && !(r.out && far < clear + 30) && far > clear) { r.out = 0; continue; }
+      if (!r.out || W.tick % 300 === 0 && touch) { let best = 1e9, dir = 0; for (let k = 0; k < 24; k++) { const a = k * Math.PI / 12, c = Math.cos(a), n = Math.sin(a); let q = 0; for (let d = 4; d < 90; d += 6) for (const o of H) for (const b of o.blocks) { const p = at(o, b.x, b.y), l = r.rad + (b.r || 5) - Math.hypot(p[0] - r.x - c * d, p[1] - r.y - n * d); if (l > 0) q += l * (b.kg || 1e4) / (1 + d / 30); } if (r.out && Math.abs(angDiff(a, r.dir)) < 0.2) q *= 0.8; if (q < best) { best = q; dir = a; } } if (!r.out) this.say(touch ? 'a rock is stuck in the hull: the robots pull it out' : 'the robots move a rock out of the way'); r.out = 1; r.dir = dir; }
+      // torn metal grips it: after a few seconds of pulling in vain the torches cut it loose
+      if (touch) { r.pull = (r.pull || 0) + dt * this.pace; if (r.pull > 8 && !r.loose && r.grip) { const o = r.grip; r.loose = o.id; this.say('torn metal grips the rock: the torches cut it loose'); for (const b of o.blocks) { const p = at(o, b.x, b.y); if (Math.abs(Math.hypot(p[0] - r.x, p[1] - r.y) - r.rad) < 6) W.ev.push(['weld', o.id, b.x, b.y]); } } } else if (r.loose) { const o = W.byId.get(r.loose); if (!o || !o.m || Math.hypot(r.x - o.x, r.y - o.y) > o.rad + r.rad) { r.loose = 0; r.pull = 0; } }
+      const A = Math.min(1.5, Math.min(10, bots) * 7e5 / r.m) * Math.sqrt(this.pace), go = far < clear + 30 ? 80 : 0, x = r.x + Math.cos(r.dir) * go, y = r.y + Math.sin(r.dir) * go; this.push(r, x, y, r.a, s.vx, s.vy, dt, A, touch ? 4 : 9); }
+    return held;
+  }
+  // the edges where two torn halves touch again, each a real seam: so many metres, five passes, as fast as there are torches on it
+  seam(s, o, dt) {
+    if (!o.seams) { const own = new Set(o.blocks.map(b => sigOf(plan(b)))), near = s.blocks.filter(b => !own.has(sigOf(plan(b)))), Z = o.seams = []; for (const a of o.blocks) for (const b of near) { if (Math.hypot(a.x - b.x, a.y - b.y) > (a.r || 6) + (b.r || 6) + 8) continue; const q = join(a.p, b.p), l = q ? Math.hypot(q[2] - q[0], q[3] - q[1]) : 0; if (l < 0.5) continue; Z.push({ of: o.id, ship: s.id, x: (q[0] + q[2]) / 2, y: (q[1] + q[3]) / 2, d: [a.t, [q[0], q[1], q[2], q[3]]], work: true, hands: 0, per: l * 5, left: l * 5, len: l, bill: [], got: [], fly: [], ord: [], lay: [], gate: 9 }); }
+      const st = this.W.station; (st.seams || (st.seams = [])).push(...Z); if (Z.length) this.say(`${Z.reduce((a, z) => a + z.len, 0).toFixed(0)} m of seam to weld, in ${Z.length} places`); }
+    let left = 0; for (const z of o.seams) { if (z.left > 0) z.left -= Math.min(4, z.hands) * dt * this.pace; z.work = z.left > 0; if (z.work) left++; } return !left;
+  }
+  push(s, x, y, a, vx, vy, dt, A, top = 14) { const dx = x - s.x, dy = y - s.y, d = Math.hypot(dx, dy) || 1e-9, v = Math.min(top, Math.sqrt(1.2 * A * d), d * 1.6), ax = (vx + dx / d * v - s.vx) / dt, ay = (vy + dy / d * v - s.vy) / dt, l = Math.hypot(ax, ay), k = l > A ? A / l : 1; s.vx += ax * k * dt; s.vy += ay * k * dt; const e = angDiff(a, s.a), wa = Math.sign(e) * Math.min(0.35, Math.sqrt(0.06 * Math.abs(e)), Math.abs(e) * 1.6), W = clamp((wa - s.w) / dt, -0.08 * Math.max(1, Math.sqrt(this.pace)), 0.08 * Math.max(1, Math.sqrt(this.pace))); s.w += W * dt; }
+  free() { for (const u of this.W.station && this.W.station.tugs || []) if (u.k === 'tow') { u.k = 'home'; u.on = false; } for (const o of this.W.ships) if (o.crew_) { o.crew_ = null; o.tow = false; } }
+  home(s, o) {
+    const twin = new Map(s.blocks.map(b => [sigOf(plan(b)), b])), add = []; for (const b of o.blocks) { const t = twin.get(sigOf(plan(b))); if (t) { if (b.q) t.q = (t.q || 0) + b.q; o.lat && (b.twin = t); } else add.push(b); } s.blocks.push(...add); for (const u of o.crew_ || []) { u.k = 'home'; u.on = false; } const lat = o.lat; rebuild(s); graft(s, lat); if (!s.core) s.core = s.blocks.find(b => b.t === T.core) || null; if (s.core) { s.dead = false; s.debris = false; s.gone = false; }
+    for (const [x, y] of add.slice(0, 40).map(b => [b.x, b.y])) this.W.ev.push(['weld', s.id, x, y]); o.blocks = []; this.drop(o.id); this.W.ev.push(['ship', s.id]); this.say(`${add.length} parts are back in place, the seam is welded`);
+  }
+  // when it will be done: what the plan says, corrected by how fast it really goes
+  outlook(s) { const f = forecast(this.W.station, s, this.pace); if (!f) return null; const e = s.fc_ || (s.fc_ = { t: this.W.t, kg: f.kg, r: 0 }), dt = this.W.t - e.t; if (dt >= 1) { const r = Math.max(0, e.kg - f.kg) / dt; e.r = e.r ? e.r + (r - e.r) * Math.min(1, dt * 0.04) : r; e.t = this.W.t; e.kg = f.kg; } if (e.r > 1 && f.kg > 0) { const o = f.kg / e.r; f.sec = (f.sec + Math.min(o, f.sec * 12)) / 2; f.lo = f.sec * 0.75; f.hi = f.sec * 1.4 + 5; } return f; }
+  second() {
+    const W = this.W, s = this.ship(), st = W.station; if (!st || st.dead) return; if (!st.hush) this.fill(); if (!s || !s.m || !this.mend || !s.design) return; if (W.ships.some(o => o.from === s.id && (o.m >= 6e4 || o.keep))) return;
+    let done = false; for (let i = 0, n = clamp(this.pace, 1, 60) * PASSES; i < n && !done; i++) done = weld(st, s, 1, W.ev); this.done = s.blocks.length / s.design.length; W.ev.push(['ship', s.id]); if (done && !s.fine) { s.fine = true; s.dead = false; s.crew = s.berths; serve(st, s, 60, false); this.say('whole again: every part tested'); } if (!done) s.fine = false;
+  }
+}

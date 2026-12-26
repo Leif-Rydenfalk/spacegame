@@ -1,0 +1,2 @@
+// node tools/lab/net.mjs: starts the real server on a port of its own, lets the test player join, and stops it again
+import { spawn, spawnSync } from 'node:child_process'; const s = spawn(process.execPath, ['tools/mp-server.mjs', '5299'], { stdio: 'inherit' }); await new Promise(r => setTimeout(r, 6000)); const r = spawnSync(process.execPath, ['tools/mp-check.mjs'], { stdio: 'inherit', timeout: 12e4 }); s.kill(); process.exit(r.status ?? 1);

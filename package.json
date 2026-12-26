@@ -1,6 +1,6 @@
 {
   "name": "spacegame",
-  "version": "0.7.0",
+  "version": "0.8.0",
   "description": "spacegame demo 1, round 7: fixes from play (loose rock is solid and harmless, an idle audit for the robots, a deconstruction planner, belts laid as paths, blueprints and planners as items, a shaft rig that hoists to a collar bin, spoil on a back layer and in berms, trees that cost real energy) and one matter compiler: the arm; the ship has a machine shop. On round 6: a weak human, one AI, a task market, real energy. One page, three.js",
   "license": "MIT OR Apache-2.0",
   "private": true,
@@ -10,8 +10,18 @@
     "build": "vite build",
     "preview": "vite preview --port 5200",
     "check": "node tools/check.mjs",
-    "play": "node tools/play.mjs"
+    "play": "node tools/play.mjs",
+    "serve": "node tools/mp-server.mjs",
+    "test": "node tools/sim-test.mjs"
   },
-  "dependencies": { "three": "0.170.0" },
-  "devDependencies": { "vite": "5.4.11", "puppeteer-core": "22.15.0" }
+  "dependencies": {
+    "3d-ui": "file:vendor/3d-ui",
+    "three": "0.170.0",
+    "vitruvian-deck": "file:vendor/vitruvian-deck",
+    "ws": "8.18.0"
+  },
+  "devDependencies": {
+    "vite": "5.4.11",
+    "puppeteer-core": "22.15.0"
+  }
 }
