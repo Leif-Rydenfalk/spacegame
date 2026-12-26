@@ -8,7 +8,7 @@ import { fuel } from '../sim/ship.js';
 import { clamp } from '../sim/util.js';
 const GR = '#8cffb0', DM = '#4a8a68', AM = '#ffb04a', RD = '#ff5a44', CR = '#ffe9c8', BL = '#7fd4ff';
 const T = (x, s, X, Y, z = 10, c = GR, al = 'left', w = 600) => { x.font = `${w} ${z}px ${FONT}`; x.textAlign = al; x.fillStyle = c; x.fillText(String(s), X, Y); };
-const km = d => d >= 950 ? (d / 1000).toFixed(d < 9500 ? 1 : 0) + ' km' : d.toFixed(0) + ' m', ORDERS = [['free', 'FREE', 'own mind'], ['press', 'PRESS', 'close in', 'red'], ['stand', 'STAND OFF', 'far out'], ['pincer', 'PINCER', 'both flanks'], ['back', 'PULL BACK', 'break off', 'or']];
+const km = d => d >= 950 ? (d / 1000).toFixed(d < 9500 ? 1 : 0) + ' km' : d.toFixed(0) + ' m', ORDERS = [['free', 'FREE', 'own mind'], ['stand', 'STAND OFF', 'far out'], ['pincer', 'PINCER', 'both flanks'], ['back', 'PULL BACK', 'break off', 'or']];
 export class Table {
   constructor(g) {
     this.g = g; this.on = false; this.past = []; this.t = 0; this.v = null; this.mem = new Map(); const P = g.ui.P, z = () => Math.max(0.62, Math.min(1, innerWidth / 1424, innerHeight / 800)); this.size = z; this.z = z();
@@ -29,6 +29,7 @@ export class Table {
     const X = q => w / 2 + (q - v.x) * v.k, Y = q => h / 2 + 4 - (q - v.y) * v.k, step = [100, 200, 500, 1000, 2000, 5000, 10000, 20000].find(q => q * v.k > 60) || 5e4, mark = W.war && W.war.t;
     x.lineWidth = 1; x.strokeStyle = 'rgba(140,255,176,.4)'; x.beginPath(); x.moveTo(12, h - 10); x.lineTo(12 + step * v.k, h - 10); x.moveTo(12, h - 14); x.lineTo(12, h - 6); x.moveTo(12 + step * v.k, h - 14); x.lineTo(12 + step * v.k, h - 6); x.stroke(); T(x, km(step), 18, h - 14, 8.5, DM);
     if (W.war && (W.war.k !== 'free' || W.war.t)) { const n = fight.length, m = fight.filter(s => hears(W, s) && !(s.order && (s.order.form || s.order.k === 'hold' || s.order.k === 'attack'))).length; T(x, m === n ? 'ALL SHIPS FOLLOW' : `${m} OF ${n} FOLLOW`, w - 10, 16, 9, m === n ? GR : m ? AM : RD, 'right', 800); if (m < n) T(x, 'the rest: no link, or an order of their own', w - 10, 28, 8, DM, 'right'); }
+    if (W.war && W.war.k === 'stand' && W.war.d !== undefined) T(x, W.war.d ? `KEEP ${(W.war.d / 1000).toFixed(1)} KM: OUR GUNS REACH FURTHER` : 'THEIR GUNS REACH AS FAR: FIGHT AS USUAL', 10, 16, 9, W.war.d ? GR : AM, 'left', 800);
     // who has whom
     const see = new Map(E.map(q => [q.o.id, q])); for (const s of A) { const p = planOf(W, s), t = p && !p.back && see.get(p.t); if (t) { x.strokeStyle = p.flank ? 'rgba(127,212,255,.55)' : 'rgba(127,212,255,.28)'; x.beginPath(); x.moveTo(X(s.x), Y(s.y)); if (p.flank) { const mx = (s.x + t.x) / 2 - (t.y - s.y) * 0.25 * p.side, my = (s.y + t.y) / 2 + (t.x - s.x) * 0.25 * p.side; x.quadraticCurveTo(X(mx), Y(my), X(t.x), Y(t.y)); } else x.lineTo(X(t.x), Y(t.y)); x.stroke(); } else if (p && p.back) { x.strokeStyle = 'rgba(255,176,74,.6)'; x.setLineDash([3, 3]); const d = Math.hypot(p.x - s.x, p.y - s.y) || 1, L = Math.min(d, 26 / v.k); x.beginPath(); x.moveTo(X(s.x), Y(s.y)); x.lineTo(X(s.x + (p.x - s.x) / d * L), Y(s.y + (p.y - s.y) / d * L)); x.stroke(); x.setLineDash([]); } }
     // ships: a wedge as long as the ship, never too small to see; the ring is how much of it is left
